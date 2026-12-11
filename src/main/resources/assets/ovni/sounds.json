@@ -1,0 +1,45 @@
+{
+  "ovni.chegada": {
+    "subtitle": "ovni.legenda.chegada",
+    "sounds": [{"name": "minecraft:block.conduit.activate", "type": "event"}]
+  },
+  "ovni.chegada_grave": {
+    "sounds": [{"name": "minecraft:block.beacon.activate", "type": "event"}]
+  },
+  "ovni.motor": {
+    "subtitle": "ovni.legenda.motor",
+    "sounds": [{"name": "minecraft:block.respawn_anchor.charge", "type": "event"}]
+  },
+  "ovni.pouso": {
+    "subtitle": "ovni.legenda.pouso",
+    "sounds": [{"name": "minecraft:block.respawn_anchor.deplete", "type": "event"}]
+  },
+  "ovni.pouso_eco": {
+    "sounds": [{"name": "minecraft:block.beacon.power_select", "type": "event"}]
+  },
+  "ovni.zumbido": {
+    "subtitle": "ovni.legenda.zumbido",
+    "sounds": [{"name": "minecraft:block.beacon.ambient", "type": "event"}]
+  },
+  "ovni.zumbido_grave": {
+    "sounds": [{"name": "minecraft:block.conduit.ambient", "type": "event"}]
+  },
+  "ovni.feixe": {
+    "subtitle": "ovni.legenda.feixe",
+    "sounds": [{"name": "minecraft:block.beacon.activate", "type": "event"}]
+  },
+  "ovni.disparo": {
+    "subtitle": "ovni.legenda.disparo",
+    "sounds": [{"name": "minecraft:block.beacon.deactivate", "type": "event"}]
+  },
+  "ovni.disparo_eco": {
+    "sounds": [{"name": "minecraft:block.conduit.deactivate", "type": "event"}]
+  },
+  "ovni.brilho": {
+    "subtitle": "ovni.legenda.brilho",
+    "sounds": [{"name": "minecraft:block.amethyst_block.chime", "type": "event"}]
+  },
+  "ovni.brilho_eco": {
+    "sounds": [{"name": "minecraft:block.amethyst_block.resonate", "type": "event"}]
+  }
+}

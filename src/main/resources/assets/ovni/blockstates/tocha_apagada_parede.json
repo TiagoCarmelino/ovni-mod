@@ -1,0 +1,8 @@
+{
+  "variants": {
+    "facing=east":  { "model": "ovni:block/tocha_apagada_parede" },
+    "facing=north": { "model": "ovni:block/tocha_apagada_parede", "y": 270 },
+    "facing=south": { "model": "ovni:block/tocha_apagada_parede", "y": 90 },
+    "facing=west":  { "model": "ovni:block/tocha_apagada_parede", "y": 180 }
+  }
+}

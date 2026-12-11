@@ -1,0 +1,620 @@
+package com.tiago.ovni.entidade;
+
+import com.tiago.ovni.ModSons;
+import com.tiago.ovni.OvniConfig;
+import com.tiago.ovni.rede.BrilhoPayload;
+import net.neoforged.neoforge.network.PacketDistributor;
+import com.tiago.ovni.evento.Luzes;
+import com.tiago.ovni.evento.Sombras;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * A nave-mãe em forma de disco.
+ *
+ * Fica parado no céu, longe do jogador, só observando. Se o jogador encarar
+ * por alguns segundos ou tentar chegar perto, ele dispara para o alto e some.
+ * Enquanto observa, mexe com as sombras em volta do jogador.
+ */
+public class OvniEntity extends Mob {
+    private static final int OBSERVANDO = 0;
+    private static final int FUGINDO = 1;
+    private static final int CARREGANDO = 2;
+
+    /** Fases visíveis no cliente (DATA_FASE). */
+    public static final int FASE_OBSERVANDO = 0;
+    public static final int FASE_CARREGANDO = 1;
+    public static final int FASE_DISPARANDO = 2;
+    /** A carga antes do disparo, em ticks (~1,5 s). */
+    public static final int DURACAO_CARGA = 30;
+    /** Distância percorrida no disparo até sumir no céu, em blocos. */
+    private static final double DISTANCIA_SUMIR = 400.0;
+    private static final double VELOCIDADE_MAXIMA = 45.0;
+
+    private static final EntityDataAccessor<Integer> DATA_FASE =
+            SynchedEntityData.defineId(OvniEntity.class, EntityDataSerializers.INT);
+    /** Rumo horizontal da fuga, em radianos (o cliente inclina o casco para lá). */
+    private static final EntityDataAccessor<Float> DATA_RUMO_FUGA =
+            SynchedEntityData.defineId(OvniEntity.class, EntityDataSerializers.FLOAT);
+
+    /**
+     * Sincronizados com o cliente: quem está sendo observado e se ainda está observando.
+     * O cliente usa isso para a neblina e a vinheta (sem precisar de pacote de rede próprio).
+     */
+    private static final EntityDataAccessor<Optional<UUID>> DATA_ALVO =
+            SynchedEntityData.defineId(OvniEntity.class, EntityDataSerializers.OPTIONAL_UUID);
+    private static final EntityDataAccessor<Boolean> DATA_OBSERVANDO =
+            SynchedEntityData.defineId(OvniEntity.class, EntityDataSerializers.BOOLEAN);
+    /** Altura do contato do feixe com o terreno, ou FEIXE_DESLIGADO. */
+    private static final EntityDataAccessor<Integer> DATA_CHAO_FEIXE =
+            SynchedEntityData.defineId(OvniEntity.class, EntityDataSerializers.INT);
+    private static final int FEIXE_DESLIGADO = Integer.MIN_VALUE;
+
+    /** Se ainda está descendo das nuvens (o cliente faz a câmera tremer). */
+    private static final EntityDataAccessor<Boolean> DATA_CHEGANDO =
+            SynchedEntityData.defineId(OvniEntity.class, EntityDataSerializers.BOOLEAN);
+
+    /** Duração do feixe, em ticks. */
+    private static final int DURACAO_FEIXE = 60;
+    /** Quanto tempo leva para descer das nuvens, em ticks (~5 s). */
+    private static final int DURACAO_CHEGADA = 100;
+    /** Altura das nuvens no Overworld. */
+    private static final double ALTURA_NUVENS = 192.0;
+    private static final double FOLGA_DO_CASCO = 8.0;
+    private static final double MARGEM_TERRENO = 3.0;
+    /** Quanto ele se aproxima por tick enquanto não é encarado (blocos). ~19 blocos em 40 s. */
+    private static final double PASSO_APROXIMACAO = 0.008;
+
+    private int estado = OBSERVANDO;
+    private double angulo;
+    private int ticksVisto;
+
+    private int ticksFuga;
+    private int ticksCarga;
+    private double velocidadeFuga;
+    private double percorrido;
+    private Vec3 direcaoFuga = Vec3.ZERO;
+    /** Só no cliente: tickCount em que a fase atual começou. */
+    private int inicioFaseCliente;
+
+    private int proximoZumbido = 40;
+    private int proximoFeixe = 300;
+    private int ticksFeixe;
+    private int proximoEfeito = 200;
+    private int proximaSombra = 100;
+
+    /** Descida das nuvens: ticks desde que apareceu e de que altura começou. */
+    private int ticksChegada = DURACAO_CHEGADA;
+    private double yInicio;
+    /** Quantos blocos ele já chegou mais perto do que a distância do config. */
+    private double aproximacao;
+    private int chaoSobCasco;
+    private double xUltimaLeitura;
+    private double zUltimaLeitura;
+    private int proximaLeitura;
+
+    public OvniEntity(EntityType<? extends OvniEntity> tipo, Level level) {
+        super(tipo, level);
+        this.setNoGravity(true);
+        this.noPhysics = true;
+        this.setInvulnerable(true);
+        this.setSilent(true);
+        this.xpReward = 0;
+    }
+
+    @Override
+    protected void defineSynchedData(SynchedEntityData.Builder builder) {
+        super.defineSynchedData(builder);
+        builder.define(DATA_ALVO, Optional.empty());
+        builder.define(DATA_OBSERVANDO, false);
+        builder.define(DATA_CHAO_FEIXE, FEIXE_DESLIGADO);
+        builder.define(DATA_CHEGANDO, false);
+        builder.define(DATA_FASE, FASE_OBSERVANDO);
+        builder.define(DATA_RUMO_FUGA, 0.0F);
+    }
+
+    @Override
+    public void onSyncedDataUpdated(EntityDataAccessor<?> chave) {
+        super.onSyncedDataUpdated(chave);
+        if (DATA_FASE.equals(chave)) this.inicioFaseCliente = this.tickCount;
+    }
+
+    public int fase() {
+        return this.entityData.get(DATA_FASE);
+    }
+
+    public float rumoFuga() {
+        return this.entityData.get(DATA_RUMO_FUGA);
+    }
+
+    /** 0 enquanto observa, sobe até 1 durante a carga e fica em 1 no disparo. Para o cliente. */
+    public float progressoCarga(float parcial) {
+        return switch (fase()) {
+            case FASE_CARREGANDO -> Mth.clamp((this.tickCount - this.inicioFaseCliente + parcial) / DURACAO_CARGA, 0.0F, 1.0F);
+            case FASE_DISPARANDO -> 1.0F;
+            default -> 0.0F;
+        };
+    }
+
+    /** Se ainda está descendo das nuvens. Funciona no servidor e no cliente. */
+    public boolean chegando() {
+        return this.entityData.get(DATA_CHEGANDO);
+    }
+
+    /** Se o feixe está ligado agora. Funciona no servidor e no cliente. */
+    public boolean soltandoFeixe() {
+        return this.chaoDoFeixe() != FEIXE_DESLIGADO;
+    }
+
+    public int chaoDoFeixe() {
+        return this.entityData.get(DATA_CHAO_FEIXE);
+    }
+
+    @Nullable
+    private UUID alvoId() {
+        return this.entityData.get(DATA_ALVO).orElse(null);
+    }
+
+    /**
+     * Começa a observar este jogador, atrás dele (fora da visão). Se {@code descerDasNuvens} estiver ligado,
+     * aparece lá nas nuvens e desce devagar até a posição, com um som grave e longo.
+     */
+    public void comecarObservar(ServerPlayer alvo) {
+        this.entityData.set(DATA_ALVO, Optional.of(alvo.getUUID()));
+        this.entityData.set(DATA_OBSERVANDO, true);
+        this.estado = OBSERVANDO;
+        Vec3 olhar = alvo.getLookAngle();
+        double atras = Math.atan2(olhar.z, olhar.x) + Math.PI;
+        this.angulo = atras + (this.random.nextDouble() - 0.5) * Math.PI;
+        Vec3 horizontal = posicaoHorizontalDesejada(alvo);
+        Vec3 pos = new Vec3(horizontal.x, alturaDeObservacao(alvo, horizontal.x, horizontal.z), horizontal.z);
+
+        if (OvniConfig.DESCER_DAS_NUVENS.get() && alvo.level() instanceof ServerLevel level) {
+            this.ticksChegada = 0;
+            // Em mundos baixos, começar nas nuvens pode colocar a nave além do alcance do encontro.
+            double tetoDaChegada = alvo.getY() + 145.0;
+            this.yInicio = Math.max(pos.y, Math.min(Math.max(ALTURA_NUVENS + 8.0, pos.y + 50.0), tetoDaChegada));
+            this.entityData.set(DATA_CHEGANDO, true);
+            this.moveTo(pos.x, this.yInicio, pos.z, 0.0F, 0.0F);
+
+            // Chegada: conduíte e sinalizador ligando no tom mais grave (0,5). O motor cresce durante a descida.
+            Vec3 origem = new Vec3(pos.x, this.yInicio, pos.z);
+            Visao.somNaDirecao(level, alvo, origem, ModSons.CHEGADA.get(), 1.0F, 0.5F);
+            Visao.somNaDirecao(level, alvo, origem, ModSons.CHEGADA_GRAVE.get(), 1.0F, 0.5F);
+        } else {
+            this.moveTo(pos.x, pos.y, pos.z, 0.0F, 0.0F);
+        }
+    }
+
+    /** Se este OVNI está observando este jogador agora. Funciona no servidor e no cliente. */
+    public boolean observando(Player jogador) {
+        return this.entityData.get(DATA_OBSERVANDO) && jogador.getUUID().equals(alvoId());
+    }
+
+    public void irEmbora() {
+        if (this.level() instanceof ServerLevel level && this.estado == OBSERVANDO) {
+            UUID alvoId = alvoId();
+            Player alvo = alvoId == null ? null : level.getPlayerByUUID(alvoId);
+            comecarFuga(level, alvo);
+        }
+    }
+
+    /**
+     * Solta o feixe na hora (usado pelo /ovni feixe). Falso se o OVNI já está fugindo.
+     */
+    public boolean soltarFeixe() {
+        if (!(this.level() instanceof ServerLevel level) || this.estado != OBSERVANDO) return false;
+        UUID alvoId = alvoId();
+        ligarFeixe(level, alvoId == null ? null : level.getPlayerByUUID(alvoId));
+        return true;
+    }
+
+    private void ligarFeixe(ServerLevel level, @Nullable Player alvo) {
+        this.ticksFeixe = DURACAO_FEIXE;
+        this.proximoFeixe = 300 + this.random.nextInt(400);
+        if (alvo != null) {
+            Visao.somNaDirecao(level, alvo, this.position(), ModSons.FEIXE.get(), 0.5F, 0.6F);
+        }
+        atualizarFeixe(level);
+    }
+
+    private void desligarFeixe(ServerLevel level) {
+        this.ticksFeixe = 0;
+        this.entityData.set(DATA_CHAO_FEIXE, FEIXE_DESLIGADO);
+        Luzes.apagarLuzDoFeixe(level.getServer(), this.getUUID());
+    }
+
+    private Vec3 posicaoHorizontalDesejada(Player alvo) {
+        double dist = OvniConfig.DISTANCIA.get() - this.aproximacao;
+        double x = alvo.getX() + Math.cos(this.angulo) * dist;
+        double z = alvo.getZ() + Math.sin(this.angulo) * dist;
+        return new Vec3(x, 0.0, z);
+    }
+
+    private double alturaDeObservacao(Player alvo, double x, double z) {
+        if (this.tickCount >= this.proximaLeitura
+                || Math.abs(x - this.xUltimaLeitura) > 2.0 || Math.abs(z - this.zUltimaLeitura) > 2.0) {
+            this.chaoSobCasco = lerTerrenoDoCasco(x, z);
+            this.xUltimaLeitura = x;
+            this.zUltimaLeitura = z;
+            this.proximaLeitura = this.tickCount + 10;
+        }
+        return Math.max(alvo.getY() + OvniConfig.ALTURA.get(), this.chaoSobCasco + FOLGA_DO_CASCO);
+    }
+
+    /** Percorre as colunas sob todo o disco, lâminas incluídas, com uma margem para o movimento. */
+    private int lerTerrenoDoCasco(double x, double z) {
+        Level level = this.level();
+        int chao = level.getMinBuildHeight();
+        double raio = FormaOvni.RAIO_MAXIMO + MARGEM_TERRENO;
+        int maxZ = Mth.floor(z + raio);
+        for (int blocoZ = Mth.floor(z - raio); blocoZ <= maxZ; blocoZ++) {
+            // Distância da fileira de blocos até o centro, no ponto mais próximo dela.
+            double dz = Mth.clamp(z, blocoZ, blocoZ + 1.0) - z;
+            double resto = raio * raio - dz * dz;
+            if (resto < 0.0) continue;
+            double largura = Math.sqrt(resto);
+            int maxX = Mth.floor(x + largura);
+            for (int blocoX = Mth.floor(x - largura); blocoX <= maxX; blocoX++) {
+                chao = Math.max(chao, level.getHeight(Heightmap.Types.MOTION_BLOCKING, blocoX, blocoZ));
+            }
+        }
+        return chao;
+    }
+
+    private boolean encaradoPor(Player alvo) {
+        Vec3 olho = alvo.getEyePosition();
+        Vec3 ponto = FormaOvni.interceptarOlhar(olho, alvo.getLookAngle(), this.position());
+        return ponto != null && this.level().clip(new ClipContext(olho, ponto,
+                ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, alvo)).getType() == HitResult.Type.MISS;
+    }
+
+    /** Até quantos blocos ele pode se aproximar, sem chegar perto a ponto de fugir sozinho. */
+    private double aproximacaoMaxima() {
+        double dist = OvniConfig.DISTANCIA.get();
+        double minimo = Math.max(OvniConfig.DISTANCIA_FUGA.get() + 8.0, dist * 0.55);
+        return Math.max(0.0, dist - minimo);
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (!(this.level() instanceof ServerLevel level)) {
+            if (soltandoFeixe() && this.tickCount % 3 == 0) emitirPoeira();
+            return;
+        }
+
+        UUID alvoId = alvoId();
+        Player alvo = alvoId == null ? null : level.getPlayerByUUID(alvoId);
+
+        if (this.estado == CARREGANDO) {
+            tickCarga(level, alvo);
+            return;
+        }
+        if (this.estado == FUGINDO) {
+            tickFuga(level);
+            return;
+        }
+
+        if (!(alvo instanceof ServerPlayer jogador) || !jogador.isAlive() || jogador.isSpectator()
+                || this.distanceToSqr(jogador) > 200.0 * 200.0) {
+            this.discard();
+            return;
+        }
+
+        tickObservando(level, jogador);
+    }
+
+    private void tickObservando(ServerLevel level, ServerPlayer alvo) {
+        boolean descendo = this.ticksChegada < DURACAO_CHEGADA;
+
+        // O jogador está encarando? (Durante a descida não conta: é a entrada dele.)
+        boolean encarado = !descendo && encaradoPor(alvo);
+        if (encarado) {
+            this.ticksVisto++;
+        } else if (this.ticksVisto > 0) {
+            this.ticksVisto--;
+        }
+
+        // Enquanto ninguém olha, ele vem chegando mais perto, devagar
+        if (!descendo && !encarado && OvniConfig.CHEGAR_PERTO.get()) {
+            this.aproximacao = Math.min(aproximacaoMaxima(), this.aproximacao + PASSO_APROXIMACAO);
+        }
+
+        Vec3 destino = posicaoHorizontalDesejada(alvo);
+        double x = descendo ? destino.x : Mth.lerp(0.03, this.getX(), destino.x);
+        double z = descendo ? destino.z : Mth.lerp(0.03, this.getZ(), destino.z);
+        double altura = alturaDeObservacao(alvo, x, z);
+        if (descendo) {
+            // Desce das nuvens: começa e termina devagar (curva suave)
+            this.ticksChegada++;
+            double t = this.ticksChegada / (double) DURACAO_CHEGADA;
+            double suave = t * t * (3.0 - 2.0 * t);
+            this.setPos(x, Math.max(altura, Mth.lerp(suave, this.yInicio, altura)), z);
+            // Motor mecânico crescendo: a âncora carregando, mais alta e menos grave a cada segundo.
+            if (this.ticksChegada % 20 == 1) {
+                float passo = this.ticksChegada / (float) DURACAO_CHEGADA;
+                Visao.somNaDirecao(level, alvo, this.position(), ModSons.MOTOR.get(), 0.45F + 0.5F * passo, 0.5F + 0.3F * passo);
+            }
+            if (this.ticksChegada >= DURACAO_CHEGADA) {
+                this.entityData.set(DATA_CHEGANDO, false);
+                // "Pousou" no lugar: um baque grave
+                Visao.somNaDirecao(level, alvo, this.position(), ModSons.POUSO.get(), 1.0F, 0.5F);
+                Visao.somNaDirecao(level, alvo, this.position(), ModSons.POUSO_ECO.get(), 1.0F, 0.5F);
+            }
+        } else {
+            double y = Math.max(this.chaoSobCasco + FOLGA_DO_CASCO, Mth.lerp(0.03, this.getY(), altura));
+            this.setPos(x, y, z);
+        }
+        this.setDeltaMovement(Vec3.ZERO);
+
+        double dx = alvo.getX() - this.getX();
+        double dz = alvo.getZ() - this.getZ();
+        double distHorizontal = Math.sqrt(dx * dx + dz * dz);
+
+        if (this.ticksVisto >= OvniConfig.SEGUNDOS_ATE_FUGIR.get() * 20
+                || distHorizontal < OvniConfig.DISTANCIA_FUGA.get()
+                || this.tickCount > OvniConfig.DURACAO.get() * 20) {
+            comecarFuga(level, alvo);
+            return;
+        }
+
+        // Zumbido grave e alto vindo da direção dele: duas camadas no tom mais grave possível
+        if (--this.proximoZumbido <= 0) {
+            this.proximoZumbido = 60 + this.random.nextInt(50);
+            Visao.somNaDirecao(level, alvo, this.position(), ModSons.ZUMBIDO.get(), 1.0F, 0.5F);
+            Visao.somNaDirecao(level, alvo, this.position(), ModSons.ZUMBIDO_GRAVE.get(), 0.8F, 0.5F);
+        }
+
+        // De vez em quando, solta um feixe de luz até o chão (sozinho, só depois de terminar a descida)
+        if (this.ticksFeixe > 0) {
+            this.ticksFeixe--;
+            if (this.ticksFeixe == 0) {
+                desligarFeixe(level);
+            } else if (this.ticksFeixe % 4 == 0) {
+                atualizarFeixe(level);
+            }
+        } else if (!descendo && --this.proximoFeixe <= 0) {
+            ligarFeixe(level, alvo);
+        }
+
+        // Efeitos nas sombras em volta do jogador
+        if (--this.proximoEfeito <= 0) {
+            this.proximoEfeito = 160 + this.random.nextInt(240);
+            efeitoSombrio(level, alvo);
+        }
+
+        if (OvniConfig.SOMBRAS.get() && --this.proximaSombra <= 0) {
+            this.proximaSombra = 120 + this.random.nextInt(200);
+            if (this.random.nextFloat() < 0.5F) {
+                Sombras.tentarInvocar(alvo, false);
+            }
+        }
+    }
+
+    private void efeitoSombrio(ServerLevel level, ServerPlayer alvo) {
+        int escolha = this.random.nextInt(3);
+
+        if (escolha == 0 && OvniConfig.ESCURIDAO.get()) {
+            alvo.addEffect(new MobEffectInstance(MobEffects.DARKNESS, 120, 0, false, false, false));
+        } else if (escolha == 1 && OvniConfig.APAGAR_LUZES.get()) {
+            Luzes.piscar(level, alvo.blockPosition(), 8, 14);
+        } else {
+            // Um som de caverna baixinho, perto do jogador
+            double x = alvo.getX() + (this.random.nextDouble() - 0.5) * 12.0;
+            double z = alvo.getZ() + (this.random.nextDouble() - 0.5) * 12.0;
+            level.playSound(null, x, alvo.getY(), z, SoundEvents.AMBIENT_CAVE.value(),
+                    SoundSource.AMBIENT, 0.7F, 0.6F + this.random.nextFloat() * 0.3F);
+        }
+    }
+
+    private void atualizarFeixe(ServerLevel level) {
+        int x = this.getBlockX();
+        int z = this.getBlockZ();
+        int chaoCentral = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+        int base = chaoCentral;
+        double raio = FormaOvni.RAIO_FEIXE_NO_CHAO;
+        double topo = this.getY() + FormaOvni.Y_EMISSOR;
+        List<BlockPos> pontos = new ArrayList<>();
+        BlockPos.MutableBlockPos coluna = new BlockPos.MutableBlockPos();
+        int alcance = Mth.ceil(raio);
+        for (int dz = -alcance; dz <= alcance; dz += 2) {
+            for (int dx = -alcance; dx <= alcance; dx += 2) {
+                double rx = x + dx + 0.5 - this.getX();
+                double rz = z + dz + 0.5 - this.getZ();
+                if (rx * rx + rz * rz > raio * raio || !level.isLoaded(coluna.set(x + dx, this.getBlockY(), z + dz))) {
+                    continue;
+                }
+                int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x + dx, z + dz);
+                base = Math.min(base, y);
+                if (y < topo) pontos.add(new BlockPos(x + dx, y, z + dz));
+            }
+        }
+        // A malha alcança a parte mais baixa da mancha. O terreno oculta o restante do cone.
+        this.entityData.set(DATA_CHAO_FEIXE, base);
+
+        if (OvniConfig.LUZ_FEIXE.get()) {
+            int limite = Math.min(Mth.floor(topo) - 3, level.getMaxBuildHeight() - 1);
+            for (int y = chaoCentral + 8; y <= limite; y += 12) {
+                pontos.add(new BlockPos(x, y, z));
+            }
+            Luzes.luzDoFeixe(level, this.getUUID(), pontos, 15, 20);
+        } else {
+            Luzes.apagarLuzDoFeixe(level.getServer(), this.getUUID());
+        }
+    }
+
+    private void emitirPoeira() {
+        double altura = this.getY() + FormaOvni.Y_EMISSOR - chaoDoFeixe();
+        if (altura < 5.0) return;
+        double t = 0.10 + this.random.nextDouble() * 0.78;
+        double a = this.random.nextDouble() * Mth.TWO_PI;
+        double r = Mth.lerp(t, FormaOvni.RAIO_EMISSOR, FormaOvni.RAIO_FEIXE_NO_CHAO)
+                * this.random.nextDouble() * 0.75;
+        double y = this.getY() + FormaOvni.Y_EMISSOR - t * altura;
+        this.level().addAlwaysVisibleParticle(ParticleTypes.END_ROD,
+                this.getX() + Math.cos(a) * r, y, this.getZ() + Math.sin(a) * r,
+                0.0, 0.045 + this.random.nextDouble() * 0.035, 0.0);
+    }
+
+    /**
+     * Início da ida embora: ~1,5 s de carga (luzes e zumbido sobem, o casco inclina), depois o disparo.
+     */
+    private void comecarFuga(ServerLevel level, @Nullable Player alvo) {
+        this.estado = CARREGANDO;
+        this.entityData.set(DATA_OBSERVANDO, false);
+        this.entityData.set(DATA_CHEGANDO, false);
+        desligarFeixe(level);
+        this.ticksCarga = 0;
+        Vec3 longe = new Vec3(this.random.nextDouble() - 0.5, 0.0, this.random.nextDouble() - 0.5);
+        if (alvo != null) longe = new Vec3(this.getX() - alvo.getX(), 0.0, this.getZ() - alvo.getZ());
+        longe = longe.lengthSqr() > 1.0E-4 ? longe.normalize() : new Vec3(1.0, 0.0, 0.0);
+        // Diagonal bem inclinada para cima: a nave continua rastreada pelo cliente até sumir.
+        this.direcaoFuga = longe.scale(0.36).add(0.0, 1.0, 0.0).normalize();
+        this.entityData.set(DATA_RUMO_FUGA, (float) Math.atan2(longe.z, longe.x));
+        this.entityData.set(DATA_FASE, FASE_CARREGANDO);
+    }
+
+    private void tickCarga(ServerLevel level, @Nullable Player alvo) {
+        float t = this.ticksCarga / (float) DURACAO_CARGA;
+        if (alvo != null) {
+            // Zumbido subindo de tom em camadas, com o motor da âncora por baixo.
+            if (this.ticksCarga % 4 == 0) {
+                Visao.somNaDirecao(level, alvo, this.position(), ModSons.ZUMBIDO.get(), 0.7F + 0.3F * t, 0.6F + 1.4F * t);
+            }
+            if (this.ticksCarga % 8 == 0) {
+                Visao.somNaDirecao(level, alvo, this.position(), ModSons.MOTOR.get(), 0.6F + 0.4F * t, 0.5F + 1.1F * t);
+            }
+        }
+        this.setPos(this.getX(), this.getY() + 0.02 + 0.06 * t, this.getZ());
+        this.setDeltaMovement(Vec3.ZERO);
+
+        if (++this.ticksCarga >= DURACAO_CARGA) {
+            this.estado = FUGINDO;
+            this.ticksFuga = 0;
+            this.percorrido = 0.0;
+            this.velocidadeFuga = 0.6;
+            this.entityData.set(DATA_FASE, FASE_DISPARANDO);
+            if (alvo != null) {
+                Visao.somNaDirecao(level, alvo, this.position(), ModSons.DISPARO.get(), 1.0F, 1.6F);
+                Visao.somNaDirecao(level, alvo, this.position(), ModSons.DISPARO_ECO.get(), 0.8F, 2.0F);
+            }
+        }
+    }
+
+    private void tickFuga(ServerLevel level) {
+        this.ticksFuga++;
+        this.velocidadeFuga = Math.min(this.velocidadeFuga * 1.32, VELOCIDADE_MAXIMA);
+        this.percorrido += this.velocidadeFuga;
+        Vec3 p = this.position().add(this.direcaoFuga.scale(this.velocidadeFuga));
+        this.setPos(p.x, p.y, p.z);
+        this.setDeltaMovement(Vec3.ZERO);
+
+        if (this.percorrido >= DISTANCIA_SUMIR || this.ticksFuga > 60) {
+            // Some no céu: os clientes por perto desenham o brilhinho e tocam o "ting" neste ponto.
+            PacketDistributor.sendToPlayersNear(level, null, p.x, p.y, p.z, 768.0, new BrilhoPayload(p));
+            this.discard();
+        }
+    }
+
+    @Override
+    public void remove(RemovalReason motivo) {
+        // Sumiu de qualquer jeito (fugiu, /ovni sumir, chunk descarregou): tira a luz do feixe
+        if (this.level() instanceof ServerLevel level) {
+            Luzes.apagarLuzDoFeixe(level.getServer(), this.getUUID());
+        }
+        super.remove(motivo);
+    }
+
+    // ---------- Desenho: ele é enorme, não pode sumir por culling ----------
+
+    /**
+     * Inclui a inclinação do casco na carga (as pontas sobem ou descem ~7 blocos) e a coluna
+     * inteira, mesmo quando só o chão está na tela.
+     */
+    @Override
+    public AABB getBoundingBoxForCulling() {
+        AABB casco = this.getBoundingBox().inflate(1.0, 8.0, 1.0);
+        return soltandoFeixe() ? casco.setMinY(Math.min(casco.minY, chaoDoFeixe())) : casco;
+    }
+
+    /** Sempre desenha, a qualquer distância (desde que o servidor esteja mandando ele para o cliente). */
+    @Override
+    public boolean shouldRenderAtSqrDistance(double distancia) {
+        return true;
+    }
+
+    // ---------- Ajustes para ele não interagir com o mundo ----------
+
+    /**
+     * O casco voa sem física. Evita varrer dezenas de milhares de blocos com o hitbox gigante.
+     */
+    @Override
+    protected boolean updateInWaterStateAndDoFluidPushing() {
+        return false;
+    }
+
+    @Override
+    protected void checkInsideBlocks() {
+    }
+
+    @Override
+    public boolean isPushable() {
+        return false;
+    }
+
+    @Override
+    public boolean isPickable() {
+        return false;
+    }
+
+    @Override
+    protected void doPush(Entity entity) {
+    }
+
+    @Override
+    protected void pushEntities() {
+    }
+
+    @Override
+    public void checkDespawn() {
+        // O próprio OVNI decide quando vai embora
+    }
+
+    @Override
+    public boolean removeWhenFarAway(double distancia) {
+        return true;
+    }
+
+    @Override
+    public boolean shouldBeSaved() {
+        // Não fica salvo no mundo: ao recarregar, ele já foi embora
+        return false;
+    }
+}

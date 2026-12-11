@@ -1,0 +1,6 @@
+{
+  "variants": {
+    "hanging=false": { "model": "ovni:block/lanterna_apagada" },
+    "hanging=true":  { "model": "ovni:block/lanterna_apagada_pendurada" }
+  }
+}
