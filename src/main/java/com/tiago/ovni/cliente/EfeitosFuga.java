@@ -155,9 +155,10 @@ public final class EfeitosFuga {
     }
 
     /**
-     * Com um shader do Iris ativo, a neblina dele apaga as luzes "eyes" da nave. As janelinhas e os
-     * propulsores também são desenhados aqui, como pontinhos na tela, pelo mesmo método dos halos.
-     * Só aparecem as luzes viradas para a câmera; se o terreno esconde o centro da nave, nenhuma aparece.
+     * Com um shader do Iris ativo, a neblina dele apaga as luzes "eyes" da nave. Os seis propulsores e o
+     * núcleo também são desenhados aqui, como pontinhos na tela, pelo mesmo método dos halos (as luzinhas
+     * âmbar da borda não: ficam só no casco). Só aparecem as luzes viradas para a câmera; se o terreno
+     * esconde o centro da nave, nenhuma aparece.
      */
     private static void desenharLuzesNave(Minecraft mc, List<OvniEntity> naves, Matrix4f tela, int largura, int altura,
                                           float parcial) {
@@ -171,10 +172,11 @@ public final class EfeitosFuga {
             if (encoberto(mc, base.add(0.0, FormaOvni.Y_VENTRE, 0.0))) continue;
             float carga = ovni.progressoCarga(parcial);
             float tempo = ovni.tickCount + parcial;
+            boolean feixe = ovni.soltandoFeixe();
             for (OvniModel.LuzTela luz : OvniModel.luzesTela()) {
                 Vec3 pos = base.add(OvniRenderer.inclinar(ovni, luz.posicao(), carga));
                 if (luz.normal().dot(camera.subtract(pos)) <= 0.0) continue;
-                float brilho = OvniModel.brilhoNaTela(luz, tempo, carga);
+                float brilho = OvniModel.brilhoNaTela(luz, tempo, feixe, carga);
                 if (brilho <= 0.05F) continue;
                 NaTela centro = projetar(pos, largura, altura);
                 if (centro == null) continue;

@@ -34,16 +34,11 @@ final class OvniModel {
     private static final int MAQUINA = 6;
     private static final int BORDA = 7;
     // ovni_brilho.png
-    private static final int LUZ_JANELA = 0;
+    // Célula 0 (janela fria) fica no atlas, mas a nave atual não usa mais.
     private static final int LUZ_NUCLEO = 1;
     private static final int LUZ_PROPULSOR = 2;
     private static final int LUZ_LENTE = 3;
-    private static final int LUZ_JANELA_QUENTE = 4;
-    private static final int LUZ_FENDA = 5;
-    /** Cores das luzes desenhadas na tela (EfeitosFuga), iguais às das texturas de brilho. */
-    static final int COR_FRIA = 0xCDE4FF;
-    static final int COR_QUENTE = 0xFFCC96;
-    static final int COR_PROPULSOR = 0x9CCBFF;
+    private static final int LUZ_AMBAR = 4;
 
     private static final int COLUNAS = 4;
     private static final int LINHAS = 2;
@@ -69,29 +64,24 @@ final class OvniModel {
     private static final double MEIA_NERVURA = 0.9;
     private static final double MEIA_SECUNDARIA = 0.45;
     private static final double MOLDURA = 0.45;
-    /** Brilho fixo das luzes, sem pulso chamativo. */
-    private static final float BRILHO_JANELA = 0.40F;
-    private static final float BRILHO_JANELA_BAIXO = 0.32F;
-    private static final float BRILHO_FENDA = 0.16F;
-    private static final float BRILHO_PROPULSOR = 0.50F;
-    /** Propulsores: distância do centro e raio da carcaça. */
-    private static final double[] DISTANCIAS_PROPULSOR = {20.4, 19.3, 20.9, 19.6, 20.7, 19.1};
-    private static final double[] RAIOS_PROPULSOR = {3.3, 2.75, 3.25, 2.8, 3.35, 2.7};
-    /** Anel blindado da borda: começa enterrado sob os chanfros e sai até ~37. */
-    private static final double R_ANEL = 33.2;
-    /** Garras: ângulo (graus), largura, comprimento a partir de r 34,5, forma e se é espelhada. */
-    private static final double[][] GARRAS = {
-            {4, 11.5, 6.6, 0, 0}, {55, 8.5, 5.8, 1, 1}, {101, 10.0, 6.3, 0, 1}, {157, 7.5, 5.6, 1, 0},
-            {205, 12.0, 6.9, 0, 0}, {258, 9.0, 6.0, 1, 1}, {309, 10.5, 6.4, 0, 1}};
-    private static final double R_GARRA = 34.5;
+    /** Poucas luzes: luzinhas âmbar bem fracas na borda e propulsores com brilho baixo, sem pulso chamativo. */
+    private static final float BRILHO_AMBAR = 0.12F;
+    private static final float BRILHO_PROPULSOR = 0.30F;
+    private static final float BRILHO_NUCLEO = 0.22F;
+    /** Quantas luzinhas âmbar ficam na borda, e quantas delas apagam de vez em quando. */
+    private static final int LUZES_AMBAR = 7;
+    private static final int PISCANTES_AMBAR = 2;
+    /** Cor dos pontos desenhados na tela (EfeitosFuga), igual à das texturas de brilho. */
+    private static final int COR_PROPULSOR = 0xA0CDFF;
+    private static final int COR_NUCLEO = 0xDAEFFF;
 
     /**
      * Corte do casco por revolução (raio, altura), do topo para a borda e daí para a barriga. Nesta
      * ordem, a face de cada trecho vira para (-dy, dr), ou seja, sempre para fora do casco.
      */
     private static final double[][] PERFIL = {
-            {5.0, 9.35}, {11.6, 9.0}, {12.0, 8.6}, {18.6, 8.45}, {19.0, 8.05}, {25.6, 7.9}, {26.0, 7.5},
-            {32.5, 7.15}, {R_BORDA, FormaOvni.Y_BORDA_CIMA}, {R_BORDA, FormaOvni.Y_BORDA_BAIXO}, {R_VENTRE, Y_VENTRE}};
+            {5.0, 10.62}, {11.6, 10.0}, {12.0, 9.45}, {18.6, 9.2}, {19.0, 8.6}, {25.6, 8.3}, {26.0, 7.7},
+            {32.5, 7.3}, {R_BORDA, FormaOvni.Y_BORDA_CIMA}, {R_BORDA, FormaOvni.Y_BORDA_BAIXO}, {R_VENTRE, Y_VENTRE}};
     private static final int[] TEXTURAS_PERFIL = {CASCO, CHANFRO, CASCO, CHANFRO, CASCO, CHANFRO, CASCO, CHANFRO, BORDA, BORDA};
     /** Abertura central: lábio saliente, anéis concêntricos subindo para dentro do casco e o núcleo. */
     private static final double[][] ABERTURA = {
@@ -105,9 +95,8 @@ final class OvniModel {
 
     private static final List<Face> NAVE;
     private static final List<Face> JANELAS;
-    private static final List<Face> JANELAS_BAIXO;
-    private static final List<Face> FENDAS;
-    private static final List<Piscante> PISCANTES;
+    private static final List<List<Face>> PISCANTES;
+    /** Lente do módulo pendurado: fica apagada (só o fundo escuro aparece), para sobrar pouca luz. */
     private static final List<Face> LENTES;
     private static final List<Face> NUCLEO;
     private static final List<Propulsor> PROPULSORES;
@@ -119,17 +108,12 @@ final class OvniModel {
     record PontoLuz(Vec3 centro, float raio) {}
 
     /**
-     * Luz que, com shader do Iris, também vai para a camada da tela (EfeitosFuga). {@code piscante} é o
-     * índice em PISCANTES, -1 para luz fixa ou -2 para propulsor.
+     * Uma luz desenhada também na camada da tela quando há shader: só os propulsores e o núcleo.
+     * {@code nucleo} diz se o brilho segue o feixe (núcleo) ou o respiro (propulsor).
      */
-    record LuzTela(Vec3 posicao, Vec3 normal, float raio, int cor, float brilho, int piscante) {}
+    record LuzTela(Vec3 posicao, Vec3 normal, float raio, int cor, boolean nucleo) {}
 
     private record Propulsor(List<Face> luz, Vec3 fundo, double yBoca) {}
-
-    private record Piscante(List<Face> faces, float base) {}
-
-    /** Uma janelinha montada: as faces e o ponto equivalente para a tela. */
-    private record Janela(List<Face> faces, LuzTela tela) {}
 
     private record Recorte(float u0, float v0, float largura, float altura) {}
 
@@ -137,38 +121,22 @@ final class OvniModel {
 
     static {
         List<Face> casco = new ArrayList<>();
-        List<Janela> janelasBorda = new ArrayList<>();
-        List<Janela> janelasBaixo = new ArrayList<>();
-        List<Face> fendas = new ArrayList<>();
+        List<Face> janelas = new ArrayList<>();
+        List<List<Face>> piscantes = new ArrayList<>();
         List<Face> lentes = new ArrayList<>();
         List<Face> nucleo = new ArrayList<>();
         List<Propulsor> propulsores = new ArrayList<>();
 
         perfil(casco, PERFIL, TEXTURAS_PERFIL);
         dorso(casco);
-        ventre(casco, janelasBaixo, fendas);
+        ventre(casco);
         abertura(casco, nucleo);
         propulsores(casco, propulsores);
-        borda(casco, janelasBorda, janelasBaixo);
+        borda(casco, janelas, piscantes);
         penduradas(casco, lentes);
 
-        // Poucas piscam: três na borda e seis na barriga, espalhadas.
-        Random r = new Random(0x9157AL);
-        List<Piscante> piscantes = new ArrayList<>();
-        List<LuzTela> tela = new ArrayList<>();
-        escolherPiscantes(janelasBorda, 3, BRILHO_JANELA, r, piscantes, tela);
-        escolherPiscantes(janelasBaixo, 6, BRILHO_JANELA_BAIXO, r, piscantes, tela);
-        List<Face> borda = new ArrayList<>();
-        janelasBorda.forEach(j -> borda.addAll(j.faces()));
-        List<Face> baixo = new ArrayList<>();
-        janelasBaixo.forEach(j -> baixo.addAll(j.faces()));
-        janelasBorda.forEach(j -> tela.add(j.tela()));
-        janelasBaixo.forEach(j -> tela.add(j.tela()));
-
         NAVE = List.copyOf(casco);
-        JANELAS = List.copyOf(borda);
-        JANELAS_BAIXO = List.copyOf(baixo);
-        FENDAS = List.copyOf(fendas);
+        JANELAS = List.copyOf(janelas);
         PISCANTES = List.copyOf(piscantes);
         LENTES = List.copyOf(lentes);
         NUCLEO = List.copyOf(nucleo);
@@ -179,25 +147,14 @@ final class OvniModel {
             luzPropulsores.addAll(p.luz());
             double raio = 0.0;
             for (Face f : p.luz()) for (Vec3 q : f.pontos()) raio = Math.max(raio, Math.hypot(q.x - p.fundo().x, q.z - p.fundo().z));
-            Vec3 boca = new Vec3(p.fundo().x, p.yBoca(), p.fundo().z);
-            pontos.add(new PontoLuz(boca, (float) raio));
-            tela.add(new LuzTela(boca, BAIXO, (float) raio * 0.8F, COR_PROPULSOR, BRILHO_PROPULSOR, -2));
+            pontos.add(new PontoLuz(new Vec3(p.fundo().x, p.yBoca(), p.fundo().z), (float) raio));
         }
         LUZ_PROPULSORES = List.copyOf(luzPropulsores);
         PONTOS_DE_LUZ = List.copyOf(pontos);
+        List<LuzTela> tela = new ArrayList<>();
+        for (PontoLuz p : pontos) tela.add(new LuzTela(p.centro(), BAIXO, p.raio() * 0.8F, COR_PROPULSOR, false));
+        tela.add(new LuzTela(new Vec3(0, FormaOvni.Y_EMISSOR, 0), BAIXO, FormaOvni.RAIO_NUCLEO * 0.55F, COR_NUCLEO, true));
         LUZES_TELA = List.copyOf(tela);
-    }
-
-    /** Tira {@code quantas} janelas espalhadas da lista e as torna piscantes. */
-    private static void escolherPiscantes(List<Janela> janelas, int quantas, float base, Random r,
-                                          List<Piscante> piscantes, List<LuzTela> tela) {
-        for (int i = 0; i < quantas && !janelas.isEmpty(); i++) {
-            int escolhida = Math.min(janelas.size() - 1, (int) ((i + 0.2 + r.nextDouble() * 0.6) * janelas.size() / quantas));
-            Janela j = janelas.remove(escolhida);
-            LuzTela t = j.tela();
-            tela.add(new LuzTela(t.posicao(), t.normal(), t.raio(), t.cor(), t.brilho(), piscantes.size()));
-            piscantes.add(new Piscante(j.faces(), base));
-        }
     }
 
     private OvniModel() {}
@@ -209,23 +166,20 @@ final class OvniModel {
     }
 
     /**
-     * Janelas fracas e fixas (três piscam de vez em quando), propulsores com brilho baixo e o núcleo,
+     * Poucas luzinhas âmbar bem fracas na borda (duas apagam de vez em quando), propulsores com brilho baixo e o núcleo,
      * que acende forte com o feixe. {@code carga} vai de 0 a 1 antes do disparo: passadas aditivas
      * extras reforçam as luzes, e cópias ampliadas na boca dos propulsores formam halos que crescem.
      */
     static void luzes(PoseStack pose, VertexConsumer vertices, float tempo, boolean feixe, float carga) {
         PoseStack.Pose atual = pose.last();
         int luz = LightTexture.FULL_BRIGHT;
-        desenhar(JANELAS, atual, vertices, luz, BRILHO_JANELA);
-        desenhar(JANELAS_BAIXO, atual, vertices, luz, BRILHO_JANELA_BAIXO);
-        desenhar(FENDAS, atual, vertices, luz, BRILHO_FENDA);
+        desenhar(JANELAS, atual, vertices, luz, BRILHO_AMBAR);
         for (int i = 0; i < PISCANTES.size(); i++) {
-            desenhar(PISCANTES.get(i).faces(), atual, vertices, luz, piscar(i, tempo));
+            desenhar(PISCANTES.get(i), atual, vertices, luz, piscar(i, tempo));
         }
-        desenhar(LENTES, atual, vertices, luz, 0.45F);
         float respiro = BRILHO_PROPULSOR + 0.03F * Mth.cos(tempo * Mth.TWO_PI / 300.0F);
         desenhar(LUZ_PROPULSORES, atual, vertices, luz, respiro);
-        desenhar(NUCLEO, atual, vertices, luz, feixe ? 1.0F : Math.max(0.22F, carga));
+        desenhar(NUCLEO, atual, vertices, luz, feixe ? 1.0F : Math.max(BRILHO_NUCLEO, carga));
         if (carga <= 0.0F) return;
         // Tremula rápido no fim da carga, como um capacitor no limite.
         float tremor = 0.85F + 0.15F * Mth.sin(tempo * 2.7F);
@@ -245,25 +199,24 @@ final class OvniModel {
         return PONTOS_DE_LUZ;
     }
 
-    /** Luzes da nave em coordenadas do modelo, para a camada da tela quando há shader. */
+    /** Pontos dos propulsores e do núcleo para a camada da tela, relativos à origem da nave. */
     static List<LuzTela> luzesTela() {
         return LUZES_TELA;
     }
 
-    /** Brilho atual de uma luz da tela (de 0 a 1), com as piscadas e o reforço da carga. */
-    static float brilhoNaTela(LuzTela luz, float tempo, float carga) {
-        if (luz.piscante() == -2) return Math.min(1.0F, luz.brilho() + carga);
-        return luz.piscante() >= 0 ? piscar(luz.piscante(), tempo) : luz.brilho();
+    /** Brilho do ponto na tela, igual ao da luz no casco: o núcleo só fica forte com o feixe. */
+    static float brilhoNaTela(LuzTela luz, float tempo, boolean feixe, float carga) {
+        if (luz.nucleo()) return feixe ? 1.0F : Math.max(BRILHO_NUCLEO, carga * carga);
+        float respiro = BRILHO_PROPULSOR + 0.03F * Mth.cos(tempo * Mth.TWO_PI / 300.0F);
+        return Math.min(1.0F, respiro + carga);
     }
 
-    /** Apaga duas vezes, rápido, a cada 8 a 17 segundos; cada janela piscante tem o seu ritmo. */
+    /** Apaga devagar por ~1 s a cada 11 a 17 segundos, sem clarão; cada luzinha tem o seu ritmo. */
     private static float piscar(int indice, float tempo) {
-        int[] periodos = {173, 251, 331, 163, 211, 289, 239, 317, 197};
-        float base = PISCANTES.get(indice).base();
-        float fase = (tempo + indice * 57.0F) % periodos[indice % periodos.length];
-        if (fase < 3.0F || (fase >= 5.0F && fase < 7.0F)) return 0.04F;
-        if (fase < 5.0F) return Math.min(1.0F, base * 1.9F);
-        return base;
+        int[] periodos = {227, 331};
+        float fase = (tempo + indice * 97.0F) % periodos[indice % periodos.length];
+        if (fase < 20.0F) return BRILHO_AMBAR * Math.abs(fase - 10.0F) / 10.0F;
+        return BRILHO_AMBAR;
     }
 
     private static void halo(PoseStack pose, VertexConsumer vertices, List<Face> faces, Vec3 fundo, double yDestino,
@@ -301,9 +254,9 @@ final class OvniModel {
      */
     private static void dorso(List<Face> malha) {
         Random r = new Random(0xD0250L);
-        prato(malha, circulo(Vec3.ZERO, 5.0, PERFIL[0][1], LADOS), CASCO, CIMA, null);
-        caixa(malha, circulo(Vec3.ZERO, 4.2, 0, 16), PERFIL[0][1] - 0.05, PERFIL[0][1] + 0.3, 0.35, CHANFRO, MAQUINA);
-        caixa(malha, circulo(Vec3.ZERO, 2.0, 0, 16), PERFIL[0][1] + 0.3, PERFIL[0][1] + 0.5, 0.2, TUBO, GRADE);
+        prato(malha, circulo(Vec3.ZERO, 5.0, 10.62, LADOS), CASCO, CIMA, null);
+        caixa(malha, circulo(Vec3.ZERO, 4.2, 0, 16), 10.55, 10.95, 0.35, CHANFRO, MAQUINA);
+        caixa(malha, circulo(Vec3.ZERO, 2.0, 0, 16), 10.95, 11.2, 0.2, TUBO, GRADE);
 
         double[][] patamares = {{12.0, 18.6}, {19.0, 25.6}, {26.0, 32.5}};
         for (int k = 0; k < SETORES; k++) {
@@ -367,7 +320,7 @@ final class OvniModel {
      * Barriga: 12 nervuras grossas do centro à borda, nervuras finas entre as que não têm propulsor,
      * painéis rebaixados entre elas, cheios de caixas, tubos, grades e chapas.
      */
-    private static void ventre(List<Face> malha, List<Janela> janelas, List<Face> fendas) {
+    private static void ventre(List<Face> malha) {
         Random r = new Random(0x7E27EL);
         double setor = VOLTA / SETORES;
         for (int k = 0; k < SETORES; k++) {
@@ -380,10 +333,10 @@ final class OvniModel {
                 double r1 = FAIXAS[faixa + 1];
                 boolean propulsorAqui = comPropulsor && faixa == 1;
                 if (!comPropulsor && faixa >= 1) {
-                    painel(malha, fendas, r, r0, r1, a0, meio, MEIA_NERVURA + MOLDURA, MEIA_SECUNDARIA + MOLDURA, 4, true);
-                    painel(malha, fendas, r, r0, r1, meio, a1, MEIA_SECUNDARIA + MOLDURA, MEIA_NERVURA + MOLDURA, 4, true);
+                    painel(malha, r, r0, r1, a0, meio, MEIA_NERVURA + MOLDURA, MEIA_SECUNDARIA + MOLDURA, 4, true);
+                    painel(malha, r, r0, r1, meio, a1, MEIA_SECUNDARIA + MOLDURA, MEIA_NERVURA + MOLDURA, 4, true);
                 } else {
-                    painel(malha, fendas, r, r0, r1, a0, a1, MEIA_NERVURA + MOLDURA, MEIA_NERVURA + MOLDURA, 8, !propulsorAqui);
+                    painel(malha, r, r0, r1, a0, a1, MEIA_NERVURA + MOLDURA, MEIA_NERVURA + MOLDURA, 8, !propulsorAqui);
                 }
             }
             // Nervura principal na linha do setor
@@ -406,19 +359,18 @@ final class OvniModel {
         // Tubos em arco cruzando as nervuras, em trechos, e um anel junto à borda.
         arco(malha, R_VENTRE - 0.42, R_VENTRE - 0.02, 0.0, VOLTA, 3.62, Y_VENTRE, TUBO, -1, TUBO);
         for (int i = 0; i < 7; i++) {
-            double raio = FAIXAS[1 + r.nextInt(2)] + (r.nextBoolean() ? -0.3 : 0.3);
+            double raio = FAIXAS[1 + r.nextInt(2)] + (r.nextBoolean() ? -0.22 : 0.22);
             double a0 = r.nextDouble() * VOLTA;
             double a1 = a0 + 0.5 + r.nextDouble() * 1.3;
             arco(malha, raio - 0.2, raio + 0.2, a0, a1, 3.62 + r.nextDouble() * 0.1, Y_VENTRE, TUBO, -1, TUBO);
         }
-        janelasDoVentre(janelas);
     }
 
     /**
      * Painel rebaixado no setor de coroa: moldura no plano da barriga, paredes para dentro e fundo
      * escuro em Y_PAINEL. Os recuos laterais estão em blocos.
      */
-    private static void painel(List<Face> malha, List<Face> fendas, Random r, double r0, double r1, double a0, double a1,
+    private static void painel(List<Face> malha, Random r, double r0, double r1, double a0, double a1,
                                double recuo0, double recuo1, int passos, boolean detalhes) {
         List<Vec3> fora = setor(r0, r1, a0, a1, Y_VENTRE, 0, 0, 0, 0, passos);
         List<Vec3> furo = setor(r0, r1, a0, a1, Y_VENTRE, MOLDURA, MOLDURA, recuo0, recuo1, passos);
@@ -427,70 +379,7 @@ final class OvniModel {
         Vec3 c = centro(furo);
         ligar(malha, furo, fundo, CHANFRO, f -> new Vec3(c.x - f.x, 0, c.z - f.z), true);
         prato(malha, fundo, PAINEL, BAIXO, null);
-        // Brilho fraco na emenda: uma faixa no fundo, junto à parede, que some para dentro.
-        double y = Y_PAINEL - 0.02;
-        List<Vec3> dentro = setor(r0, r1, a0, a1, y, MOLDURA + 0.18, MOLDURA + 0.18, recuo0 + 0.18, recuo1 + 0.18, passos);
-        ligarLuz(fendas, naAltura(furo, y), dentro, LUZ_FENDA, BAIXO);
         if (detalhes) detalhesPainel(malha, r, r0 + MOLDURA, r1 - MOLDURA, a0, a1, recuo0, recuo1);
-    }
-
-    /**
-     * Centenas de janelinhas âmbar na barriga, em fileiras: dos dois lados de cada nervura principal,
-     * nos anéis entre as faixas de painéis e em volta do lábio da abertura.
-     */
-    private static void janelasDoVentre(List<Janela> janelas) {
-        double setor = VOLTA / SETORES;
-        double y = Y_VENTRE - 0.02;
-        for (int k = 0; k < SETORES; k++) {
-            double a = k * setor;
-            double c = Math.cos(a);
-            double s = Math.sin(a);
-            for (int lado = -1; lado <= 1; lado += 2) {
-                for (double x = 10.2; x < R_VENTRE - 0.8; x += 1.3) {
-                    if (Math.abs(x - FAIXAS[1]) < 0.6 || Math.abs(x - FAIXAS[2]) < 0.6) continue;
-                    Vec3 centro = girarY(new Vec3(x, y, lado * 1.12), c, s);
-                    janelas.add(janela(centro, girarY(new Vec3(0.2, 0, 0), c, s), girarY(new Vec3(0, 0, 0.1), c, s),
-                            BAIXO, LUZ_JANELA_QUENTE, COR_QUENTE, BRILHO_JANELA_BAIXO));
-                }
-            }
-        }
-        for (int f = 1; f <= 2; f++) {
-            double raio = FAIXAS[f];
-            int n = (int) (VOLTA * raio / 1.35);
-            for (int i = 0; i < n; i++) {
-                double ang = (i + 0.5) * VOLTA / n;
-                double rel = ang % setor;
-                if (Math.min(rel, setor - rel) * raio < 1.35) continue;
-                int k = (int) (ang / setor);
-                if (k % 2 == 1 && Math.abs(rel - setor / 2) * raio < 0.85) continue;
-                Vec3 centro = polar(raio, ang, y);
-                if (pertoDePropulsor(centro, 0.4)) continue;
-                janelas.add(janela(centro, polar(0.2, ang + Math.PI / 2, 0), polar(0.08, ang, 0),
-                        BAIXO, LUZ_JANELA_QUENTE, COR_QUENTE, BRILHO_JANELA_BAIXO));
-            }
-        }
-        for (int i = 0; i < 32; i++) {
-            double ang = (i + 0.5) * VOLTA / 32;
-            janelas.add(janela(polar(8.93, ang, 3.38), polar(0.18, ang + Math.PI / 2, 0), polar(0.09, ang, 0),
-                    BAIXO, LUZ_JANELA_QUENTE, COR_QUENTE, BRILHO_JANELA_BAIXO));
-        }
-    }
-
-    private static boolean pertoDePropulsor(Vec3 p, double folga) {
-        for (int i = 0; i < DISTANCIAS_PROPULSOR.length; i++) {
-            Vec3 c = polar(DISTANCIAS_PROPULSOR[i], (2 * i + 0.5) * VOLTA / SETORES, p.y);
-            if (c.distanceTo(p) < RAIOS_PROPULSOR[i] + folga) return true;
-        }
-        return false;
-    }
-
-    /** Janelinha retangular: centro, meios eixos u e v e a direção para onde a luz vira. */
-    private static Janela janela(Vec3 centro, Vec3 u, Vec3 v, Vec3 normal, int textura, int cor, float brilho) {
-        List<Face> faces = new ArrayList<>(1);
-        Vec3[] pontos = {centro.subtract(u).subtract(v), centro.add(u).subtract(v), centro.add(u).add(v), centro.subtract(u).add(v)};
-        face(faces, textura, pontos, new float[]{0, 1, 1, 0}, new float[]{1, 1, 0, 0}, normal, INTEIRO);
-        float raio = (float) Math.max(u.length(), v.length());
-        return new Janela(faces, new LuzTela(centro, normal.normalize(), raio, cor, brilho, -1));
     }
 
     /** Greebles presos ao fundo do painel: nunca descem abaixo do plano da barriga. */
@@ -572,9 +461,11 @@ final class OvniModel {
      * tem uma carcaça saliente, palhetas e um cubo na frente de um fundo que brilha fraco.
      */
     private static void propulsores(List<Face> malha, List<Propulsor> propulsores) {
-        for (int i = 0; i < DISTANCIAS_PROPULSOR.length; i++) {
+        double[] distancias = {20.4, 19.3, 20.9, 19.6, 20.7, 19.1};
+        double[] raios = {3.3, 2.75, 3.25, 2.8, 3.35, 2.7};
+        for (int i = 0; i < 6; i++) {
             double rumo = (2 * i + 0.5) * VOLTA / SETORES;
-            double R = RAIOS_PROPULSOR[i];
+            double R = raios[i];
             double dentro = R - 0.8;
             double yBoca = 2.6;
             double yFundo = 3.7;
@@ -605,7 +496,7 @@ final class OvniModel {
                 caixa(suporte, retangulo(R - 0.1, -0.3, R + 0.45, 0.3), Y_PAINEL, 3.15, 0.15, CHANFRO, MAQUINA);
                 colocar(local, suporte, s * VOLTA / 4 + VOLTA / 8, Vec3.ZERO);
             }
-            Vec3 centro = polar(DISTANCIAS_PROPULSOR[i], rumo, 0.0);
+            Vec3 centro = polar(distancias[i], rumo, 0.0);
             colocar(malha, local, rumo, centro);
             List<Face> luz = new ArrayList<>();
             colocar(luz, luzLocal, rumo, centro);
@@ -614,205 +505,109 @@ final class OvniModel {
     }
 
     /**
-     * Borda de máquina: um anel blindado grosso feito de segmentos retos, com recortes retos entre eles,
-     * sete garras largas e angulosas de tamanhos diferentes e poucas aletas grossas inclinadas para
-     * baixo (nada aponta para cima). A fileira de janelinhas corre pela parede de fora do anel.
+     * Borda serrilhada: blindagens salientes, grupos de lâminas em comprimentos e ângulos diferentes,
+     * algumas presas compridas e uma fileira de janelinhas entre as duas fileiras de lâminas.
      */
-    private static void borda(List<Face> malha, List<Janela> janelas, List<Janela> janelasBaixo) {
-        Random r = new Random(0xB0D5L);
-        List<double[]> cobertas = new ArrayList<>();
-        for (double[] g : GARRAS) {
-            double rumo = Math.toRadians(g[0]);
-            double meia = (g[1] / 2 + 0.4) / 36.8;
-            cobertas.add(new double[]{rumo - meia, rumo + meia});
-            garra(malha, janelasBaixo, rumo, g[1], g[2], (int) g[3], g[4] > 0.5);
-        }
-
+    private static void borda(List<Face> malha, List<Face> janelas, List<List<Face>> piscantes) {
+        Random r = new Random(0xB0D4L);
+        List<double[]> semJanela = new ArrayList<>();
         double a = 0.0;
-        while (a < VOLTA - 1.0E-6) {
-            double resto = VOLTA - a;
-            double da = (6.0 + r.nextDouble() * 5.0) / 36.8;
-            double recorte = (1.0 + r.nextDouble() * 0.6) / 36.8;
-            // Fecha a volta com um recorte, sem deixar um segmento curto demais no fim.
-            if (resto - da - recorte < 4.0 / 36.8) da = resto - recorte;
-            double fora = 36.5 + r.nextDouble() * 0.6;
-            double y0 = 4.55 + r.nextDouble() * 0.1;
-            double y1 = 6.78 + r.nextDouble() * 0.14;
-            segmento(malha, a, a + da, R_ANEL, fora, y0, y1, 0.45, BORDA, CASCO, BORDA);
-            janelasDoSegmento(janelas, cobertas, a, a + da, fora, y0, y1);
-            // Recorte reto: um degrau baixo e recuado entre dois segmentos.
-            double b1 = Math.min(VOLTA, a + da + recorte);
-            segmento(malha, a + da, b1, R_ANEL, 35.75, 4.9, 6.3, 0.2, CHANFRO, CHANFRO, CHANFRO);
-            a = b1;
+        while (a < VOLTA - 0.03) {
+            double comprimento = 1.8 + r.nextDouble() * 3.4;
+            double da = Math.min(comprimento / R_BORDA, VOLTA - 0.01 - a);
+            double sorteio = r.nextDouble();
+            if (sorteio < 0.36) {
+                blindagem(malha, r, a, a + da);
+                semJanela.add(new double[]{a - 0.008, a + da + 0.008});
+            } else if (sorteio < 0.9) {
+                int quantas = 1 + r.nextInt(3);
+                for (int i = 0; i < quantas; i++) {
+                    lamina(malha, r, a + da * (i + 0.5) / quantas, false);
+                }
+            }
+            a += da + (0.15 + r.nextDouble() * 0.5) / R_BORDA;
+        }
+        for (int i = 0; i < 10; i++) {
+            lamina(malha, r, r.nextDouble() * VOLTA, true);
         }
 
-        List<double[]> ocupadas = new ArrayList<>(cobertas);
-        int feitas = 0;
-        for (int tentativa = 0; tentativa < 60 && feitas < 8; tentativa++) {
-            double rumo = r.nextDouble() * VOLTA;
-            if (coberto(ocupadas, rumo, 1.6 / 36.8)) continue;
-            aleta(malha, r, rumo);
-            ocupadas.add(new double[]{rumo - 1.2 / 36.8, rumo + 1.2 / 36.8});
-            feitas++;
+        // Só umas poucas luzinhas âmbar, espalhadas sem padrão, nunca atrás de uma blindagem.
+        // O sorteio usa outro gerador para não mudar as lâminas e as presas acima.
+        Random sorteioLuz = new Random(0xA3B1L);
+        List<List<Face>> todas = new ArrayList<>();
+        for (int i = 0; i < LUZES_AMBAR; i++) {
+            double ang = (i + 0.15 + sorteioLuz.nextDouble() * 0.7) * VOLTA / LUZES_AMBAR;
+            for (int tentativa = 0; tentativa < 40 && coberta(semJanela, ang); tentativa++) ang += 0.6 / R_BORDA;
+            if (coberta(semJanela, ang)) continue;
+            double meia = 0.26 / R_BORDA;
+            double raio = R_BORDA + 0.04;
+            Vec3[] pontos = {polar(raio, ang - meia, 5.66), polar(raio, ang + meia, 5.66),
+                    polar(raio, ang + meia, 5.96), polar(raio, ang - meia, 5.96)};
+            List<Face> janela = new ArrayList<>();
+            face(janela, LUZ_AMBAR, pontos, new float[]{0, 1, 1, 0}, new float[]{1, 1, 0, 0},
+                    polar(1.0, ang, 0.0), INTEIRO);
+            todas.add(janela);
         }
+        // Duas delas apagam devagar de vez em quando; as outras ficam fixas.
+        for (int i = 0; i < PISCANTES_AMBAR && !todas.isEmpty(); i++) {
+            piscantes.add(todas.remove(sorteioLuz.nextInt(todas.size())));
+        }
+        todas.forEach(janelas::addAll);
     }
 
-    /** Se o ângulo cai numa das faixas (com folga), considerando a volta completa. */
-    private static boolean coberto(List<double[]> faixas, double angulo, double folga) {
-        for (double[] f : faixas) {
-            double meio = (f[0] + f[1]) * 0.5;
-            double d = Math.abs(Mth.wrapDegrees(Math.toDegrees(angulo - meio)));
-            if (Math.toRadians(d) < (f[1] - f[0]) * 0.5 + folga) return true;
+    private static boolean coberta(List<double[]> semJanela, double ang) {
+        double a = ang % VOLTA;
+        for (double[] faixa : semJanela) {
+            if (a >= faixa[0] && a <= faixa[1]) return true;
         }
         return false;
     }
 
-    /**
-     * Segmento reto do anel blindado entre os ângulos a0 e a1. O perfil (topo, chanfro, parede, chanfro,
-     * fundo) é puxado em linha reta de um ângulo ao outro, então a parede de fora é plana.
-     */
-    private static void segmento(List<Face> malha, double a0, double a1, double r0, double r1, double y0, double y1,
-                                 double c, int lados, int cima, int baixo) {
-        double[][] perfil = {{r0, y1}, {r1 - c, y1}, {r1, y1 - c}, {r1, y0 + c}, {r1 - c, y0}, {r0, y0}};
-        int[] texturas = {cima, CHANFRO, lados, CHANFRO, baixo};
-        double meio = (a0 + a1) * 0.5;
-        for (int i = 0; i + 1 < perfil.length; i++) {
-            double[] p = perfil[i];
-            double[] q = perfil[i + 1];
-            Vec3[] pontos = {polar(p[0], a0, p[1]), polar(p[0], a1, p[1]), polar(q[0], a1, q[1]), polar(q[0], a0, q[1])};
-            // Mesma regra do perfil: o trecho vira para (-dy, dr).
-            Vec3 direcao = polar(-(q[1] - p[1]), meio, q[0] - p[0]);
-            face(malha, texturas[i], pontos, new float[]{0, 1, 1, 0}, new float[]{0, 0, 1, 1}, direcao,
-                    recorte(pontos[0].distanceTo(pontos[1]), pontos[0].distanceTo(pontos[3])));
-        }
-        tampaPerfil(malha, perfil, a0, new Vec3(Math.sin(a0), 0, -Math.cos(a0)), lados);
-        tampaPerfil(malha, perfil, a1, new Vec3(-Math.sin(a1), 0, Math.cos(a1)), lados);
-    }
-
-    /** Tampa plana na ponta de um segmento: leque do perfil no plano vertical do ângulo dado. */
-    private static void tampaPerfil(List<Face> malha, double[][] perfil, double angulo, Vec3 direcao, int textura) {
-        double rMin = Double.MAX_VALUE;
-        double rMax = -Double.MAX_VALUE;
-        double yMin = Double.MAX_VALUE;
-        double yMax = -Double.MAX_VALUE;
-        double rc = 0.0;
-        double yc = 0.0;
-        for (double[] p : perfil) {
-            rMin = Math.min(rMin, p[0]);
-            rMax = Math.max(rMax, p[0]);
-            yMin = Math.min(yMin, p[1]);
-            yMax = Math.max(yMax, p[1]);
-            rc += p[0] / perfil.length;
-            yc += p[1] / perfil.length;
-        }
-        Recorte rec = recorte(rMax - rMin, yMax - yMin);
-        for (int i = 0; i < perfil.length; i++) {
-            double[][] canto = {{rc, yc}, perfil[i], perfil[(i + 1) % perfil.length], perfil[(i + 1) % perfil.length]};
-            Vec3[] pontos = new Vec3[4];
-            float[] u = new float[4];
-            float[] v = new float[4];
-            for (int j = 0; j < 4; j++) {
-                pontos[j] = polar(canto[j][0], angulo, canto[j][1]);
-                u[j] = (float) ((canto[j][0] - rMin) / (rMax - rMin));
-                v[j] = (float) ((yMax - canto[j][1]) / (yMax - yMin));
-            }
-            face(malha, textura, pontos, u, v, direcao, rec);
+    /** Placa de blindagem saliente sobre a faixa da borda, às vezes com uma segunda camada. */
+    private static void blindagem(List<Face> malha, Random r, double a0, double a1) {
+        double saliencia = 0.3 + r.nextDouble() * 1.1;
+        double y0 = 4.72 + r.nextDouble() * 0.2;
+        double y1 = 6.35 + r.nextDouble() * 0.55;
+        arco(malha, R_BORDA - 0.6, R_BORDA + saliencia, a0, a1, y0, y1, BORDA, CHANFRO, BORDA);
+        if (r.nextFloat() < 0.55F) {
+            double recuo = (0.3 + r.nextDouble() * 0.5) / R_BORDA;
+            double extra = 0.2 + r.nextDouble() * 0.5;
+            arco(malha, R_BORDA + saliencia - 0.05, R_BORDA + saliencia + extra, a0 + recuo, a1 - recuo,
+                    y0 + 0.2 + r.nextDouble() * 0.3, y1 - 0.15 - r.nextDouble() * 0.4, CHANFRO, MAQUINA, BORDA);
         }
     }
 
-    /** Janelinhas frias na parede plana de fora de um segmento, fora das garras. */
-    private static void janelasDoSegmento(List<Janela> janelas, List<double[]> cobertas, double a0, double a1,
-                                          double fora, double y0, double y1) {
-        Vec3 p0 = polar(fora + 0.03, a0, 0.0);
-        Vec3 p1 = polar(fora + 0.03, a1, 0.0);
-        double comprimento = p0.distanceTo(p1);
-        Vec3 direcao = p1.subtract(p0).normalize();
-        Vec3 normal = polar(1.0, (a0 + a1) * 0.5, 0.0);
-        double y = (y0 + y1) * 0.5 + 0.08;
-        int n = (int) ((comprimento - 1.0) / 1.3);
-        double inicio = (comprimento - (n - 1) * 1.3) * 0.5;
-        for (int i = 0; i < n; i++) {
-            Vec3 c = p0.add(direcao.scale(inicio + i * 1.3)).add(0.0, y, 0.0);
-            if (coberto(cobertas, Math.atan2(c.z, c.x), 0.0)) continue;
-            janelas.add(janela(c, direcao.scale(0.22), new Vec3(0, 0.11, 0), normal, LUZ_JANELA, COR_FRIA, BRILHO_JANELA));
-        }
-    }
-
-    /**
-     * Garra larga e angulosa saindo do anel: cunha achatada, mais grossa na raiz, com uma segunda chapa
-     * por cima e duas fileiras de janelinhas âmbar embaixo. A raiz fica enterrada no anel.
-     */
-    private static void garra(List<Face> malha, List<Janela> janelas, double rumo, double w, double l, int forma,
-                              boolean espelhada) {
-        double m = espelhada ? -1.0 : 1.0;
-        double[][] contorno = forma == 0
-                ? new double[][]{{0, -w / 2}, {l - 2.2, -w / 2}, {l, -w / 2 + 1.6}, {l, w * 0.1}, {l - 1.4, w / 2}, {0, w / 2}}
-                : new double[][]{{0, -w / 2}, {l - 1.0, -w / 2 + 0.6}, {l, -w * 0.2}, {l - 0.4, w * 0.25}, {l - 2.6, w / 2}, {0, w / 2}};
-        double topo0 = 7.05;
-        double topo1 = 6.25;
-        double base0 = 4.55;
-        double base1 = 5.25;
-        List<Face> local = new ArrayList<>();
-        cunha(local, contorno, 1.0, 0.0, 0.0, m, l, topo0, topo1, base0, base1, BORDA, CASCO, BORDA);
-        // Segunda chapa por cima, menor, um pouco mais alta.
-        double cx = 0.0;
-        for (double[] p : contorno) cx += p[0] / contorno.length;
-        cunha(local, contorno, 0.62, cx, 0.0, m, l, topo0 + 0.28, topo1 + 0.28, topo0 - 0.05, topo1 - 0.05, CHANFRO, MAQUINA, -1);
-        Vec3 posicao = polar(R_GARRA, rumo, 0.0);
-        colocar(malha, local, rumo, posicao);
-
-        double c = Math.cos(rumo);
-        double s = Math.sin(rumo);
-        double inclinacao = (base1 - base0) / l;
-        Vec3 normal = girarY(new Vec3(inclinacao, -1.0, 0.0).normalize(), c, s);
-        for (int lado = -1; lado <= 1; lado += 2) {
-            for (double x = 1.0; x < l - 1.6; x += 1.1) {
-                Vec3 centro = girarY(new Vec3(x, base0 + inclinacao * x - 0.03, lado * w * 0.2), c, s).add(posicao);
-                janelas.add(janela(centro, girarY(new Vec3(0.2, 0.2 * inclinacao, 0.0), c, s), girarY(new Vec3(0, 0, 0.09), c, s),
-                        normal, LUZ_JANELA_QUENTE, COR_QUENTE, BRILHO_JANELA_BAIXO));
-            }
-        }
-    }
-
-    /**
-     * Cunha: o contorno (x para fora, z na tangente), escalado em volta de (cx, cz) e espelhado em z por m,
-     * com topo e base inclinados de y0 (x = 0) a y1 (x = l). Laterais, topo e, se {@code baixo} não é -1, a base.
-     */
-    private static void cunha(List<Face> malha, double[][] contorno, double escala, double cx, double cz, double m,
-                              double l, double topo0, double topo1, double base0, double base1, int lados, int cima,
-                              int baixo) {
-        List<Vec3> topo = new ArrayList<>();
-        List<Vec3> base = new ArrayList<>();
-        for (double[] p : contorno) {
-            double x = cx + (p[0] - cx) * escala;
-            double z = (cz + (p[1] - cz) * escala) * m;
-            double t = x / l;
-            topo.add(new Vec3(x, Mth.lerp(t, topo0, topo1), z));
-            base.add(new Vec3(x, Mth.lerp(t, base0, base1), z));
-        }
-        Vec3 c = centro(base);
-        ligar(malha, topo, base, lados, f -> new Vec3(f.x - c.x, 0, f.z - c.z), true);
-        prato(malha, topo, cima, CIMA, null);
-        if (baixo >= 0) prato(malha, base, baixo, BAIXO, null);
-    }
-
-    /** Aleta grossa e curta, sempre inclinada para baixo, presa à parede do anel. */
-    private static void aleta(List<Face> malha, Random r, double rumo) {
-        double l = 1.4 + r.nextDouble() * 1.0;
-        double w = 1.4 + r.nextDouble() * 0.8;
-        double t = 0.45 + r.nextDouble() * 0.25;
-        double inclinacao = -(0.1 + r.nextDouble() * 0.25);
+    /** Lâmina fina saindo da borda: ponta assimétrica, cinzel ou agulha, inclinada e desviada. */
+    private static void lamina(List<Face> malha, Random r, double rumo, boolean comprida) {
+        boolean baixa = r.nextBoolean();
+        double y = baixa ? 5.18 : 6.42;
+        double l = comprida ? 4.2 + r.nextDouble() * 1.4 : 1.2 + r.nextDouble() * 2.8;
+        double w = comprida ? 0.9 + r.nextDouble() * 0.8 : 0.5 + r.nextDouble() * 1.6;
+        double t = 0.2 + r.nextDouble() * 0.25;
+        double inclinacao = baixa ? -(0.12 + r.nextDouble() * 0.38) : 0.05 - r.nextDouble() * 0.25;
+        double desvio = (r.nextDouble() - 0.5) * 0.5;
+        double ponta = (r.nextDouble() - 0.5) * w * 0.8;
         double raiz = -0.8;
-        List<Vec3> contorno = List.of(new Vec3(raiz, 0, -w / 2), new Vec3(l, 0, -w / 2), new Vec3(l * 0.6, 0, w / 2),
-                new Vec3(raiz, 0, w / 2));
+        List<Vec3> contorno = switch (r.nextInt(3)) {
+            case 0 -> List.of(new Vec3(raiz, 0, -w / 2), new Vec3(l * 0.55, 0, -w / 2), new Vec3(l, 0, ponta),
+                    new Vec3(l * 0.7, 0, w / 2), new Vec3(raiz, 0, w / 2));
+            case 1 -> List.of(new Vec3(raiz, 0, -w / 2), new Vec3(l, 0, -w / 2), new Vec3(l * 0.62, 0, w / 2),
+                    new Vec3(raiz, 0, w / 2));
+            default -> List.of(new Vec3(raiz, 0, -w / 2), new Vec3(l, 0, ponta * 0.5), new Vec3(raiz, 0, w / 2));
+        };
         List<Face> local = new ArrayList<>();
         bloco(local, contorno, -t / 2, t / 2, CHANFRO, BORDA, NERVURA);
         double ci = Math.cos(inclinacao);
         double si = Math.sin(inclinacao);
+        double cd = Math.cos(desvio);
+        double sd = Math.sin(desvio);
         double cr = Math.cos(rumo);
         double sr = Math.sin(rumo);
-        UnaryOperator<Vec3> giro = p -> girarY(new Vec3(p.x * ci - p.y * si, p.x * si + p.y * ci, p.z), cr, sr);
-        colocar(malha, local, giro, polar(36.5, rumo, 5.0));
+        UnaryOperator<Vec3> giro = p -> {
+            Vec3 q = new Vec3(p.x * ci - p.y * si, p.x * si + p.y * ci, p.z);
+            return girarY(girarY(q, cd, sd), cr, sr);
+        };
+        colocar(malha, local, giro, polar(R_BORDA, rumo, y));
     }
 
     /**
@@ -1058,16 +853,6 @@ final class OvniModel {
     /** Luz redonda virada para baixo, com a célula inteira do atlas de brilho. */
     private static void pratoLuz(List<Face> malha, List<Vec3> borda, int textura) {
         prato(malha, borda, textura, BAIXO, INTEIRO);
-    }
-
-    /** Faixa de luz entre dois contornos fechados: U corre ao longo, V vai de {@code a} (0) a {@code b} (1). */
-    private static void ligarLuz(List<Face> malha, List<Vec3> a, List<Vec3> b, int textura, Vec3 direcao) {
-        int n = a.size();
-        for (int i = 0; i < n; i++) {
-            int j = (i + 1) % n;
-            Vec3[] p = {a.get(i), a.get(j), b.get(j), b.get(i)};
-            face(malha, textura, p, new float[]{0, 1, 1, 0}, new float[]{0, 0, 1, 1}, direcao, INTEIRO);
-        }
     }
 
     private static Recorte recorte(double largura, double altura) {

@@ -1,6 +1,6 @@
 # OVNI – O Observador (NeoForge 1.21.1)
 
-Um disco gigante de 70 blocos de diâmetro desce das nuvens à noite. O casco é de metal grafite escuro e gasto, com um anel blindado de recortes retos, sete garras largas, janelinhas frias na borda, centenas de janelinhas âmbar na barriga, seis anéis de propulsor e uma abertura circular embaixo. Ele fica no céu **observando você** e chega mais perto enquanto você não olha.
+Um disco gigante de 70 blocos de diâmetro desce das nuvens à noite. O casco é de metal grafite escuro e gasto, com a borda serrilhada de lâminas e placas, poucas luzinhas âmbar fracas, seis anéis de propulsor e uma abertura circular embaixo. Ele fica no céu **observando você** e chega mais perto enquanto você não olha.
 Se você encarar por alguns segundos ou tentar chegar perto, ele carrega por um instante (os propulsores e o núcleo ficam mais fortes, o zumbido sobe e o casco inclina), dispara pro alto em diagonal deixando um rastro de luz e some no céu com um brilhinho de quatro pontas e um "ting" cristalino.
 Enquanto ele está lá, **as sombras ganham vida**:
 

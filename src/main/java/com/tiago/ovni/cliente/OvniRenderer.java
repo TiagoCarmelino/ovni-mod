@@ -9,7 +9,6 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
-import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
@@ -34,14 +33,12 @@ public final class OvniRenderer extends EntityRenderer<OvniEntity> {
     }
 
     @Override
-    protected int getBlockLightLevel(OvniEntity entidade, BlockPos pos) {
-        // As faces de baixo só recebem luz do céu; com 6 os detalhes da barriga não somem no preto.
-        return Math.max(6, super.getBlockLightLevel(entidade, pos));
-    }
-
-    @Override
     public void render(OvniEntity entidade, float rumo, float parcial, PoseStack pose,
                        MultiBufferSource buffers, int luz) {
+        // No disparo, a nave sobe centenas de blocos em menos de 1 s. A sombra dela no mapa de sombras do
+        // shader varria a neblina volumétrica e as nuvens, que acumulam entre quadros, e deixava uma faixa
+        // translúcida no céu depois que ela sumia. Nessa fase, o casco não entra no passe de sombra.
+        if (entidade.fase() == OvniEntity.FASE_DISPARANDO && Shaders.passeDeSombra()) return;
         float tempo = entidade.tickCount + parcial;
         boolean feixe = entidade.soltandoFeixe();
         float carga = entidade.progressoCarga(parcial);

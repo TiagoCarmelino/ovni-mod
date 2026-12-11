@@ -6,10 +6,10 @@ import net.minecraft.world.phys.Vec3;
 public final class FormaOvni {
     /** Raio do casco: 70 blocos de diâmetro, sem contar as lâminas da borda. */
     public static final float RAIO = 35.0F;
-    /** Até onde chegam as pontas das garras da borda. */
-    public static final float RAIO_MAXIMO = 41.5F;
-    public static final float HITBOX_LARGURA = 84.0F;
-    public static final float HITBOX_ALTURA = 10.5F;
+    /** Até onde chegam as pontas das presas da borda. */
+    public static final float RAIO_MAXIMO = 40.6F;
+    public static final float HITBOX_LARGURA = 82.0F;
+    public static final float HITBOX_ALTURA = 11.5F;
     /** Altura da barriga plana; as estruturas penduradas descem até perto de y = 0. */
     public static final float Y_VENTRE = 4.0F;
     /** Faixa vertical da borda, onde ficam as janelas e a raiz das lâminas. */
@@ -23,9 +23,9 @@ public final class FormaOvni {
     public static final float RAIO_ABERTURA = 8.8F;
     public static final float RAIO_FEIXE_NO_CHAO = 10.0F;
     /** Faixa usada para saber se o jogador está encarando o disco. */
-    private static final double RAIO_OLHAR = 37.0;
+    private static final double RAIO_OLHAR = 36.0;
     private static final double Y_OLHAR_BAIXO = 2.5;
-    private static final double Y_OLHAR_CIMA = 10.0;
+    private static final double Y_OLHAR_CIMA = 10.8;
 
     private FormaOvni() {}
 

@@ -180,8 +180,8 @@ public final class EfeitosCliente {
     }
 
     /**
-     * Com um shader do Iris ativo, a neblina do mod fica bem mais fraca: o shader (o Bliss, por exemplo)
-     * já tem a dele, e somar as duas apagava a nave à noite.
+     * Com um shader do Iris ativo, a neblina do mod fecha bem menos: o shader (o Bliss, por exemplo)
+     * já tem a dele, e somar as duas apagava a nave à noite. Vale só para a distância, não para a cor.
      */
     private static float forcaNeblina() {
         return Shaders.shaderAtivo() ? 0.3F : 1.0F;
@@ -189,7 +189,11 @@ public final class EfeitosCliente {
 
     static void corDaNeblina(ViewportEvent.ComputeFogColor event) {
         if (!OvniConfig.NEBLINA.get()) return;
-        float i = observado((float) event.getPartialTick()) * 0.8F * forcaNeblina();
+        // Debaixo d'água, na lava e na neve fofa a cor da neblina é própria (a da água é verde em alguns biomas).
+        if (event.getCamera().getFluidInCamera() != FogType.NONE) return;
+        // A cor não é enfraquecida com shader: só a distância (forcaNeblina) é. Com 30% de roxo, a cor
+        // ficava quase toda a do céu noturno do shader, que pode puxar para o verde.
+        float i = observado((float) event.getPartialTick()) * 0.8F;
         float e = embaixo((float) event.getPartialTick()) * 0.08F;
         if (i <= 0.001F && e <= 0.001F) return;
         // Roxo bem escuro

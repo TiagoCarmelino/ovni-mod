@@ -12,7 +12,7 @@ import java.util.Random;
  * Os dois atlas da nave usam a mesma grade de 4 x 2 células, na ordem que OvniModel usa:
  *   ovni.png        (2048x1024, células de 512) casco, chanfro, painel, grade,
  *                                               tubo, nervura, máquina, borda
- *   ovni_brilho.png (1024x512, células de 256)  janela, núcleo, propulsor, lente, janela quente, fenda
+ *   ovni_brilho.png (1024x512, células de 256)  janela, núcleo, propulsor, lente, âmbar, vazio...
  *
  * O metal é grafite escuro, sujo e gasto: chapas de tamanhos desencontrados, cada uma com seu tom,
  * linhas de painel com filete claro, rebites, painéis de serviço rebaixados, manchas escuras,
@@ -49,7 +49,6 @@ public class GerarTexturasOvni {
         propulsor(brilho, 2);
         lente(brilho, 3);
         janelaQuente(brilho, 4);
-        fenda(brilho, 5);
 
         ImageIO.write(base, "png", new File(entidades, "ovni.png"));
         ImageIO.write(brilho, "png", new File(entidades, "ovni_brilho.png"));
@@ -423,21 +422,13 @@ public class GerarTexturasOvni {
         });
     }
 
-    /** Janelinha da barriga: branco quente, quase âmbar, sem caixilho. */
+    /** Luzinha âmbar da borda: branco quente, sem caixilho. */
     private static void janelaQuente(BufferedImage atlas, int indice) {
         pintarBrilho(atlas, indice, 255, 204, 150, (px, py) -> {
             double dx = Math.max(0.0, Math.abs(px) - 0.55);
             double dy = Math.max(0.0, Math.abs(py) - 0.55);
             double fora = Math.hypot(dx, dy);
             return (1.0 - suavizar(0.14, 0.3, fora)) * (0.8 + 0.2 * (1.0 - Math.hypot(px, py) / 1.42));
-        });
-    }
-
-    /** Brilho da emenda dos painéis: forte em v = 0 (junto à parede), some até v = 1. Igual ao longo de U. */
-    private static void fenda(BufferedImage atlas, int indice) {
-        pintarBrilho(atlas, indice, 255, 206, 160, (px, py) -> {
-            double v = (py + 1.0) / 2.0;
-            return Math.pow(1.0 - v, 2.0);
         });
     }
 
