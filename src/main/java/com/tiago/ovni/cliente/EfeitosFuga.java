@@ -9,6 +9,7 @@ import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.tiago.ovni.ModSons;
+import com.tiago.ovni.OvniConfig;
 import com.tiago.ovni.OvniMod;
 import com.tiago.ovni.entidade.FormaOvni;
 import com.tiago.ovni.entidade.OvniEntity;
@@ -123,7 +124,7 @@ public final class EfeitosFuga {
         float parcial = delta.getGameTimeDeltaPartialTick(false);
         List<OvniEntity> carregando = new ArrayList<>();
         List<OvniEntity> naves = new ArrayList<>();
-        boolean comShader = Shaders.shaderAtivo();
+        boolean comShader = Shaders.shaderAtivo() && OvniConfig.LUZES_NA_TELA.get();
         for (Entity entidade : mc.level.entitiesForRendering()) {
             if (!(entidade instanceof OvniEntity ovni)) continue;
             if (ovni.progressoCarga(parcial) > 0.0F) carregando.add(ovni);

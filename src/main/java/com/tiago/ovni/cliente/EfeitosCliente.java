@@ -11,9 +11,14 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.FogRenderer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.material.FogType;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
@@ -47,6 +52,12 @@ public final class EfeitosCliente {
     private static float embaixo, embaixoAntes;
     /** Distância até o OVNI que está observando (para a neblina não esconder ele). */
     private static float distanciaOvni = 64.0F;
+
+    /** Últimos valores de neblina e cor que o mod aplicou, só para o log de depuração. */
+    private static final float[] NEBLINA_ANTES = new float[2];
+    private static final float[] NEBLINA_DEPOIS = new float[2];
+    private static final float[] COR_ANTES = new float[3];
+    private static final float[] COR_DEPOIS = new float[3];
 
     /** Distância horizontal até o centro da nave em que o escuro começa e em que fica no máximo. */
     private static final double ESCURO_COMECA = 42.0;
@@ -97,6 +108,8 @@ public final class EfeitosCliente {
             }
         }
 
+        if (OvniConfig.LOG.get() && mc.level.getGameTime() % 100L == 0L) registrar(mc, jogador);
+
         // Entra devagar (~3 s) e sai um pouco mais rápido (~2 s)
         observado = aproximar(observado, alvoObservado, 1.0F / 60.0F, 1.0F / 40.0F);
         sombra = aproximar(sombra, alvoSombra, 0.05F, 0.03F);
@@ -144,7 +157,7 @@ public final class EfeitosCliente {
     // ------------------------------------------------------------------
 
     static void neblina(ViewportEvent.RenderFog event) {
-        if (!OvniConfig.NEBLINA.get()) return;
+        if (!OvniConfig.NEBLINA.get() || !OvniConfig.NEBLINA_DISTANCIA.get()) return;
         float i = observado((float) event.getPartialTick()) * forcaNeblina();
         if (i <= 0.001F) return;
         // Debaixo d'água, na lava e na neve fofa a neblina já é própria: não mexe
@@ -174,6 +187,12 @@ public final class EfeitosCliente {
             novoPerto = Math.min(perto, novoLonge * 0.5F);
         }
 
+        if (event.getMode() == FogRenderer.FogMode.FOG_TERRAIN) {
+            NEBLINA_ANTES[0] = perto;
+            NEBLINA_ANTES[1] = longe;
+            NEBLINA_DEPOIS[0] = novoPerto;
+            NEBLINA_DEPOIS[1] = novoLonge;
+        }
         event.setFarPlaneDistance(novoLonge);
         event.setNearPlaneDistance(novoPerto);
         event.setCanceled(true); // No NeoForge, a mudança só vale se o evento for cancelado
@@ -188,14 +207,17 @@ public final class EfeitosCliente {
     }
 
     static void corDaNeblina(ViewportEvent.ComputeFogColor event) {
-        if (!OvniConfig.NEBLINA.get()) return;
+        if (!OvniConfig.NEBLINA.get() || !OvniConfig.NEBLINA_COR.get()) return;
         // Debaixo d'água, na lava e na neve fofa a cor da neblina é própria (a da água é verde em alguns biomas).
         if (event.getCamera().getFluidInCamera() != FogType.NONE) return;
-        // A cor não é enfraquecida com shader: só a distância (forcaNeblina) é. Com 30% de roxo, a cor
-        // ficava quase toda a do céu noturno do shader, que pode puxar para o verde.
+        // A cor não é enfraquecida com shader (só a distância é). O Bliss nem lê a cor da neblina do jogo
+        // (fogColor): o verde que aparece com ele provavelmente vem da exposição automática + efeito Purkinje do shader.
         float i = observado((float) event.getPartialTick()) * 0.8F;
         float e = embaixo((float) event.getPartialTick()) * 0.08F;
         if (i <= 0.001F && e <= 0.001F) return;
+        COR_ANTES[0] = event.getRed();
+        COR_ANTES[1] = event.getGreen();
+        COR_ANTES[2] = event.getBlue();
         // Roxo bem escuro
         event.setRed(Mth.lerp(i, event.getRed(), 0.07F));
         event.setGreen(Mth.lerp(i, event.getGreen(), 0.02F));
@@ -207,6 +229,63 @@ public final class EfeitosCliente {
             event.setGreen(Mth.lerp(e, event.getGreen(), 0.0F));
             event.setBlue(Mth.lerp(e, event.getBlue(), 0.02F));
         }
+        COR_DEPOIS[0] = event.getRed();
+        COR_DEPOIS[1] = event.getGreen();
+        COR_DEPOIS[2] = event.getBlue();
+    }
+
+    // ------------------------------------------------------------------
+    // Log de depuração (opção logDepuracao)
+    // ------------------------------------------------------------------
+
+    /**
+     * Uma linha por OVNI e uma de estado geral, para cruzar com o que aparece na tela: efeitos do jogador
+     * (Escuridão, Visão noturna...), luz no chão, blocos de luz do feixe por perto, neblina e opções.
+     */
+    private static void registrar(Minecraft mc, LocalPlayer jogador) {
+        boolean algum = false;
+        for (Entity e : mc.level.entitiesForRendering()) {
+            if (!(e instanceof OvniEntity ovni)) continue;
+            algum = true;
+            OvniMod.LOGGER.info("[OVNI depuração] nave a {} blocos, fase {}, observando {}, feixe {}, chegando {}",
+                    Math.round(jogador.distanceTo(ovni)), ovni.fase(), ovni.observando(jogador), ovni.soltandoFeixe(),
+                    ovni.chegando());
+        }
+        if (!algum) return;
+
+        StringBuilder efeitos = new StringBuilder();
+        for (MobEffectInstance efeito : jogador.getActiveEffects()) {
+            if (!efeitos.isEmpty()) efeitos.append(", ");
+            efeitos.append(BuiltInRegistries.MOB_EFFECT.getKey(efeito.getEffect().value())).append(' ')
+                    .append(efeito.getDuration() / 20).append('s');
+        }
+        BlockPos pe = jogador.blockPosition();
+        int luzes = 0;
+        BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        for (int dx = -12; dx <= 12; dx++) {
+            for (int dy = -6; dy <= 12; dy++) {
+                for (int dz = -12; dz <= 12; dz++) {
+                    if (mc.level.getBlockState(p.setWithOffset(pe, dx, dy, dz)).is(Blocks.LIGHT)) luzes++;
+                }
+            }
+        }
+        OvniMod.LOGGER.info("[OVNI depuração] shader {}, observado {}, embaixo {}, feixe {}, hora {}, gama {}",
+                Shaders.shaderAtivo(), String.format("%.2f", observado), String.format("%.2f", embaixo),
+                String.format("%.2f", feixe), mc.level.getDayTime() % 24000L, mc.options.gamma().get());
+        OvniMod.LOGGER.info("[OVNI depuração] efeitos: [{}]; luz no pé: bloco {} céu {}; blocos minecraft:light a 12 blocos: {}",
+                efeitos, mc.level.getBrightness(LightLayer.BLOCK, pe), mc.level.getBrightness(LightLayer.SKY, pe), luzes);
+        OvniMod.LOGGER.info("[OVNI depuração] neblina do terreno {}-{} -> {}-{}; cor {} -> {} (o Bliss ignora as duas)",
+                Math.round(NEBLINA_ANTES[0]), Math.round(NEBLINA_ANTES[1]), Math.round(NEBLINA_DEPOIS[0]),
+                Math.round(NEBLINA_DEPOIS[1]), rgb(COR_ANTES), rgb(COR_DEPOIS));
+        OvniMod.LOGGER.info("[OVNI depuração] opções: neblina {}, neblinaDistancia {}, neblinaCor {}, vinheta {}, escuroEmbaixo {}, "
+                        + "luzesDaNave {}, luzesNaTela {}, sombraDaNaveComShader {}",
+                OvniConfig.NEBLINA.get(), OvniConfig.NEBLINA_DISTANCIA.get(), OvniConfig.NEBLINA_COR.get(),
+                OvniConfig.VINHETA.get(), OvniConfig.ESCURO_EMBAIXO.get(), OvniConfig.LUZES_DA_NAVE.get(),
+                OvniConfig.LUZES_NA_TELA.get(), OvniConfig.SOMBRA_COM_SHADER.get());
+    }
+
+    private static String rgb(float[] c) {
+        return String.format("(%.2f, %.2f, %.2f)", c[0], c[1], c[2]);
     }
 
     // ------------------------------------------------------------------

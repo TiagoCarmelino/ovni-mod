@@ -2,6 +2,7 @@ package com.tiago.ovni.cliente;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
+import com.tiago.ovni.OvniConfig;
 import com.tiago.ovni.OvniMod;
 import com.tiago.ovni.entidade.FormaOvni;
 import com.tiago.ovni.entidade.OvniEntity;
@@ -35,10 +36,12 @@ public final class OvniRenderer extends EntityRenderer<OvniEntity> {
     @Override
     public void render(OvniEntity entidade, float rumo, float parcial, PoseStack pose,
                        MultiBufferSource buffers, int luz) {
-        // No disparo, a nave sobe centenas de blocos em menos de 1 s. A sombra dela no mapa de sombras do
-        // shader varria a neblina volumétrica e as nuvens, que acumulam entre quadros, e deixava uma faixa
-        // translúcida no céu depois que ela sumia. Nessa fase, o casco não entra no passe de sombra.
-        if (entidade.fase() == OvniEntity.FASE_DISPARANDO && Shaders.passeDeSombra()) return;
+        boolean sombra = Shaders.passeDeSombra();
+        // Passe de sombra do shader (Iris). O Bliss distorce o mapa de sombras por vértice (log da distância);
+        // as faces grandes da nave (até 23 blocos, perto do limite de 128 blocos do mapa) saíam tortas e viravam
+        // uma sombra translúcida na neblina volumétrica, longe da nave. Por padrão a nave fica fora do passe.
+        // No disparo ela fica sempre fora: a sombra varria centenas de blocos de céu em menos de 1 s.
+        if (sombra && (!OvniConfig.SOMBRA_COM_SHADER.get() || entidade.fase() == OvniEntity.FASE_DISPARANDO)) return;
         float tempo = entidade.tickCount + parcial;
         boolean feixe = entidade.soltandoFeixe();
         float carga = entidade.progressoCarga(parcial);
@@ -52,11 +55,12 @@ public final class OvniRenderer extends EntityRenderer<OvniEntity> {
         pose.mulPose(Axis.ZP.rotationDegrees(0.15F * Mth.sin(tempo * 0.012F + 1.3F)));
         pose.translate(0.0F, -FormaOvni.Y_EMISSOR, 0.0F);
         OvniModel.casco(pose.last(), buffers.getBuffer(CASCO), luz);
-        OvniModel.luzes(pose, buffers.getBuffer(LUZES), tempo, feixe, carga);
+        // Luz não projeta sombra: as faces "eyes" nunca entram no passe de sombra.
+        if (!sombra && OvniConfig.LUZES_DA_NAVE.get()) OvniModel.luzes(pose, buffers.getBuffer(LUZES), tempo, feixe, carga);
         pose.popPose();
 
         // A luz não projeta sombra no mapa de sombras do shader.
-        if (feixe && !Shaders.passeDeSombra()) {
+        if (feixe && !sombra) {
             Vec3 origem = entidade.getPosition(parcial);
             float fundo = (float) (entidade.chaoDoFeixe() - origem.y);
             Vec3 camera = this.entityRenderDispatcher.camera.getPosition().subtract(origem);

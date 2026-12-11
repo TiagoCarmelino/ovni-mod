@@ -146,6 +146,41 @@ public final class OvniConfig {
 
     static { C.pop(); }
 
+    // Para descobrir qual efeito causa um problema visual: desligue um de cada vez.
+    // O arquivo é relido com o jogo aberto, então dá para testar sem reiniciar.
+    static { C.comment("Depuração: liga e desliga cada efeito separado, para achar a causa de um problema visual.",
+            "Também valem as opções de cima (neblina, vinheta, escuroEmbaixo) e, em ovni-common.toml,",
+            "escuridao, apagarLuzes e luzDoFeixe.").push("depuracao"); }
+
+    public static final ModConfigSpec.BooleanValue SOMBRA_COM_SHADER = C
+            .comment("A nave entra no mapa de sombras do shader (Iris). Desligado por padrão: o Bliss distorce o mapa",
+                    "de sombras por vértice, e as faces grandes da nave (até 23 blocos) viravam uma sombra torta e",
+                    "translúcida na neblina volumétrica, longe da nave. Sem shader esta opção não faz nada.")
+            .define("sombraDaNaveComShader", false);
+
+    public static final ModConfigSpec.BooleanValue LUZES_DA_NAVE = C
+            .comment("Luzes no casco da nave (propulsores, núcleo e luzinhas âmbar)")
+            .define("luzesDaNave", true);
+
+    public static final ModConfigSpec.BooleanValue LUZES_NA_TELA = C
+            .comment("Com shader, os propulsores e o núcleo também são desenhados como pontinhos na tela")
+            .define("luzesNaTela", true);
+
+    public static final ModConfigSpec.BooleanValue NEBLINA_DISTANCIA = C
+            .comment("A neblina do jogo fecha enquanto o OVNI observa (o Bliss ignora a neblina do jogo)")
+            .define("neblinaDistancia", true);
+
+    public static final ModConfigSpec.BooleanValue NEBLINA_COR = C
+            .comment("A neblina do jogo fica roxo-escura enquanto o OVNI observa (o Bliss ignora a cor da neblina do jogo)")
+            .define("neblinaCor", true);
+
+    public static final ModConfigSpec.BooleanValue LOG = C
+            .comment("A cada 5 segundos, com um OVNI por perto, escreve no log (logs/latest.log, linhas com [OVNI depuração])",
+                    "o que está ligado: shader, efeitos do jogador, luz no chão, blocos de luz por perto, neblina e opções.")
+            .define("logDepuracao", false);
+
+    static { C.pop(); }
+
     public enum ModoFeixe { AUTOMATICO, LIGADO, DESLIGADO }
 
     public static final ModConfigSpec CLIENT_SPEC = C.build();
