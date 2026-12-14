@@ -451,8 +451,9 @@ public class OvniEntity extends Mob {
     /**
      * As sombras revezam entre o observado e quem estiver a até {@link #RAIO_GRUPO} blocos dele, com um
      * limite total para o grupo ({@code maximoSombrasTotal}) além do limite de cada jogador.
+     * Público para os testes automáticos.
      */
-    private void invocarSombraNoGrupo(ServerPlayer observado) {
+    public void invocarSombraNoGrupo(ServerPlayer observado) {
         List<ServerPlayer> grupo = EventosOvni.grupo(observado);
         if (Sombras.contarGrupo(observado, grupo) >= OvniConfig.MAX_SOMBRAS_TOTAL.get()) return;
         ServerPlayer vez = grupo.get(Math.floorMod(this.vezDaSombra++, grupo.size()));
@@ -579,7 +580,14 @@ public class OvniEntity extends Mob {
 
         if (this.percorrido >= DISTANCIA_SUMIR || this.ticksFuga > 60) {
             // Some no céu: os clientes por perto desenham o brilhinho e tocam o "ting" neste ponto.
-            PacketDistributor.sendToPlayersNear(level, null, p.x, p.y, p.z, 768.0, new BrilhoPayload(p));
+            // Só para quem tem o canal do mod (um jogador sem ele, como os jogadores falsos dos testes,
+            // derrubaria o servidor com "Payload may not be sent to the client").
+            BrilhoPayload brilho = new BrilhoPayload(p);
+            for (ServerPlayer jogador : level.players()) {
+                if (jogador.distanceToSqr(p) <= 768.0 * 768.0 && jogador.connection.hasChannel(BrilhoPayload.TIPO)) {
+                    PacketDistributor.sendToPlayer(jogador, brilho);
+                }
+            }
             this.discard();
         }
     }

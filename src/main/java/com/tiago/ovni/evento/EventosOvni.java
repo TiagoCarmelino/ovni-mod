@@ -142,7 +142,7 @@ public final class EventosOvni {
     }
 
     /** Vazio se a noite pode ter sorteio; senão, o motivo. */
-    private static String motivoSemSorteio(EstadoOvni estado, long dia) {
+    static String motivoSemSorteio(EstadoOvni estado, long dia) {
         if (!OvniConfig.ATIVO.get()) return "eventosAtivos está desligado";
         if (dia + 1 < OvniConfig.DIA_MINIMO.get()) {
             return "ainda é o dia " + (dia + 1) + " (o mínimo é o dia " + OvniConfig.DIA_MINIMO.get() + ")";

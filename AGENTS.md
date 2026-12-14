@@ -5,7 +5,7 @@ Mantenha `CLAUDE.md` e `AGENTS.md` idênticos e atualizados ao fim de cada taref
 
 **Git (vale sempre):** o projeto usa git (branch `main`; o `.gitignore` já deixa de fora `build/`, `run/` e `.gradle`). No fim de cada tarefa, faça um commit com uma mensagem clara em português dizendo o que mudou, para o Tiago poder voltar versões quando não gostar de algo. Não faça push, porque não há remoto configurado.
 
-**Regra de teste (vale sempre):** não abrir o Minecraft e não mexer na janela do jogo, no teclado, no mouse nem na área de transferência do Tiago, porque ele usa o PC ao mesmo tempo. Só compilar (`.\gradlew.bat build`) e avisar quando estiver pronto, dizendo exatamente o que ele deve testar. Testes automáticos só se rodarem sem janela e sem tirar o foco (por exemplo, GameTest no servidor). Testar no jogo só quando ele disser que liberou o PC.
+**Regra de teste (vale sempre):** não abrir o Minecraft e não mexer na janela do jogo, no teclado, no mouse nem na área de transferência do Tiago, porque ele usa o PC ao mesmo tempo. Só compilar (`.\gradlew.bat build`) e avisar quando estiver pronto, dizendo exatamente o que ele deve testar. Testes automáticos só se rodarem sem janela e sem tirar o foco. Os GameTests do mod (`.\gradlew.bat runGameTestServer`, veja "Testes automáticos") cumprem essa regra e podem ser rodados sempre. Testar no jogo só quando ele disser que liberou o PC.
 
 ## Ideia
 
@@ -26,6 +26,10 @@ Uma nave-mãe em disco, gigante e agressiva (design original), aparece à noite,
 - `SombraRenderer.java` desenha o humanoide translúcido e os olhos brilhantes.
 - `cliente/EfeitosCliente.java` controla a neblina e sua cor, a vinheta, o pulso de susto e o tremor da câmera. A neblina recua enquanto o feixe está ligado. Com a nave presente, a neblina do terreno termina além dela (`distância + RAIO_MAXIMO + 40`). Com um shader do Iris ativo, a distância da neblina mexe só 30% (`forcaNeblina`). A cor roxo-escura vale com ou sem shader (até 80%) e não muda debaixo d'água, na lava nem na neve fofa. **O Bliss não lê a neblina do jogo**: não usa `fogColor`, `fogStart` nem `fogEnd`. Com ele, a neblina do mod (distância e cor) não muda nada na imagem e só vale sem shader. Embaixo da nave, o escurecimento é leve: 8% na cor da neblina e 8% no preenchimento da GUI, perto de 15% somados, sem esconder a barriga. O efeito Escuridão (opção `escuridao` em `ovni-common.toml`) é outra coisa e ainda pode escurecer a tela em pulsos. Com `logDepuracao = true`, a cada 5 s com uma nave por perto, `registrar` escreve no log linhas `[OVNI depuração]` com: fase da nave, intensidades, efeitos do jogador, luz de bloco e de céu no pé, quantos `minecraft:light` há a 12 blocos, neblina e cor antes/depois e as opções. O jogador usa Iris + Sodium. Use as camadas de renderização do mundo e da GUI, sem depender de pós-processamento do vanilla.
 - `ferramentas/GerarTexturasOvni.java` gera os atlas da nave numa grade 4 × 2. `ovni.png` (2048×1024, células de 512, ~1,6 MB) tem casco, chanfro, painel, grade, tubo, nervura, máquina e borda. `ovni_brilho.png` (1024×512, células de 256) tem janela (fria, sem uso no momento), núcleo, propulsor, lente e âmbar (célula 4, branco quente sem caixilho, usada pelas luzinhas da borda). O gerador também cria `ovni_feixe.png` (256×128), `ovni_feixe_nucleo.png` (64×128, opaco), `textures/misc/brilho_estrela.png` (128×128, a estrela ✦, alfa = intensidade), `textures/misc/brilho_halo.png` (64×64) e os blocos apagados. O metal sai de uma subdivisão em chapas, cada uma com seu tom, emenda escura com filete claro, rebites e painéis de serviço rebaixados. Por cima vão ruído de valor com manchas, escorridos verticais, pintas escuras, bordas gastas, riscos e grão. Os tons (casco 64, painel 36, nervura 84...) foram clareados porque, com o Bliss, a barriga só recebe luz do céu e tons perto de 40 viravam preto. As nervuras são mais claras e os painéis mais escuros, para a estrutura aparecer do chão. Os PNGs da nave ficam em `src/main/resources/assets/ovni/textures/entity/`. As coordenadas UV ficam em `OvniModel` e `FeixeRenderer`.
+- `src/gametest/` é um source set separado, fora do JAR do mod: os GameTests ficam em `src/gametest/java/com/tiago/ovni/evento/TestesOvni.java`, no mesmo pacote de `EventosOvni`, para enxergar `EstadoOvni`. O palco é `src/gametest/resources/data/ovni/structure/vazio.nbt` (16 × 16 × 16, só ar), gerado por `ferramentas/GerarEstruturaTeste.java`. Para os testes funcionarem, o mod tem três ganchos:
+  - `EstadoOvni.FABRICA`, `EstadoOvni.NOME` e `EventosOvni.motivoSemSorteio` são visíveis no pacote.
+  - `OvniEntity.invocarSombraNoGrupo` é público.
+  - O `BrilhoPayload` da ida embora vai só para jogadores com o canal do mod (`connection.hasChannel`). Um jogador sem o canal, como os falsos dos testes, derrubava o servidor com "Payload may not be sent to the client".
 
 ## Estado
 
@@ -49,6 +53,34 @@ $env:JAVA_HOME = 'C:\Users\tiago\.jdks\jdk-21.0.13.1+2'
 .\gradlew.bat build
 .\gradlew.bat runClient
 ```
+
+### Testes automáticos
+
+```powershell
+$env:JAVA_HOME = 'C:\Users\tiago\.jdks\jdk-21.0.13.1+2'
+.\gradlew.bat runGameTestServer
+```
+
+O comando roda o servidor de GameTest do NeoForge, sem janela e sem GUI, na pasta `run-gametest/` (ignorada pelo git). Ele não usa `run/` nem os mundos do Tiago, e as configs ficam nos valores padrão. O mundo `run-gametest/world` é apagado antes de cada execução. **Não precisa aceitar o EULA**: o NeoForge pula essa verificação no servidor de GameTest (`GameTestHooks.isGametestServer()`). O servidor roda sem esperar entre os ticks, então os 30 s da caverna passam em menos de um segundo e a bateria toda leva ~4 s. O resultado sai no fim do log (`All 8 required tests passed :)`, ou a lista dos que falharam), e o código de saída é o número de falhas.
+
+Cada teste roda num lote (`batch`) próprio, um depois do outro, porque relógio, estado salvo e lista de jogadores são do servidor inteiro. Cada um começa limpando: jogadores falsos, OVNIs, sombras, chunks forçados e `EstadoOvni`. Os jogadores são falsos (`makeMockServerPlayerInLevel`, na lista de jogadores como se estivessem conectados). Os testes que precisam da nave forçam os chunks em volta, porque ela fica a ~70 blocos e só age em chunk ativo. Os comandos rodam com a saída capturada.
+
+| Teste | O que confere |
+|---|---|
+| `statusmostradiachanceesperaesuperficie` | `/ovni status` mostra o dia, a chance (10% na lua nova, 5% na cheia), a espera e o jogador "sim" na superfície |
+| `diaminimosemsorteionosdias1e2` | Nas noites dos dias 1 e 2 não há sorteio; no dia 3 há |
+| `sortearagorafazapareceredepoisespera5noites` | `/ovni zerar` + `/ovni sortear agora` de noite fazem a nave aparecer para o jogador ao ar livre; depois da fuga completa, as 5 noites seguintes ficam na espera e a 6ª volta a ter sorteio |
+| `esperaficasalvanomundo` | O estado é gravado em `data/ovni_estado.dat` (o NeoForge grava em segundo plano) e relido por um `DimensionDataStorage` novo, com a mesma espera |
+| `superficiecasaarvorecavernaenether` | "Sim" ao ar livre, dentro da casinha e debaixo de árvore com a copa 11 a 14 blocos acima; "não" numa caverna com 14 blocos de pedra por cima, no Nether e no End; o limite exato de 10 blocos |
+| `cavernaduranteoencontrofazelaesperareirembora` | Com o observado sob 14 blocos de pedra: sem feixe novo, sem sombras e sem Escuridão; a nave entra na fuga normal 600 ticks (30 s) depois |
+| `umovniporvez` | Com um OVNI ativo, invocar para outro jogador falha (direto, por `/ovni invocar` e `/ovni feixe`); o sorteio forçado é adiado; depois do `/ovni sumir`, o outro jogador pode ter o dele |
+| `sombrasrevezamentredoisjogadoresenuncapassamde3` | Seis tentativas seguidas dão sombras A, B, A e param no limite de 3; em 600 ticks da nave agindo sozinha, nunca passa de 3, ninguém passa de 2 e o jogador a 100 blocos nunca recebe sombra |
+
+Para criar um teste novo:
+1. Escreva um método `public static void` com `@GameTest(template = "vazio", skyAccess = true, batch = "<nome único>")` em `TestesOvni`.
+2. No palco, o chão fica em y = -1 local, então os jogadores ficam em pé em y = 0.
+3. `skyAccess = true` evita o teto de barreira, que mudaria a altura do terreno.
+4. Proteja as sequências: uma exceção que não seja `GameTestAssertException` derruba o servidor de teste.
 
 O JAR fica em `build/libs/ovni-1.0.0.jar`. Regenere os PNGs quando mudar o atlas ou as cores. O ambiente de desenvolvimento pode usar os JARs locais do Iris e Sodium em `run/mods/` e o Bliss em `run/shaderpacks/`, com seleção em `run/config/iris.properties`. Para abrir direto no mundo de teste, passe um init script do Gradle que adicione `--quickPlaySingleplayer "Teste OVNI - Bliss"` aos `programArguments` da execução `client`. Pela regra de teste, só o Tiago abre o cliente; estes passos são para ele ou para quando ele liberar o PC.
 
@@ -89,3 +121,12 @@ Em 14 de dezembro de 2026, a raridade, o multiplayer e as condições mudaram. O
 - Foram adicionados os comandos `status`, `sortear` e `zerar`.
 
 As opções `chancePorMinuto`, `intervaloMinimoMinutos` e `apenasANoite` saíram. O visual da nave, o feixe e a ida embora não mudaram. Verificado: `.\gradlew.bat build` passou, e as especificações de config foram montadas sem erro num teste sem janela. Falta o teste no jogo, inclusive com dois jogadores.
+
+Ainda em 14 de dezembro de 2026, foram criados os GameTests (`.\gradlew.bat runGameTestServer`), e os 8 passaram em três rodadas seguidas.
+
+As duas primeiras rodadas mostraram três problemas, que foram corrigidos:
+- O `BrilhoPayload` derrubava o servidor quando havia um jogador sem o canal do mod. Agora ele só vai para quem tem o canal.
+- Os testes esperavam o `ovni_estado.dat` na hora, mas o NeoForge grava em segundo plano. Agora o teste espera o arquivo aparecer.
+- `/ovni invocar <UUID>` não aceita UUID como seletor de jogador. O teste passou a rodar o comando no lugar do jogador.
+
+Na primeira rodada, depois de outras falhas, o teste da caverna ainda achou um OVNI no caminho, e a causa não ficou clara. Isso não se repetiu nas três rodadas limpas. Se voltar a acontecer, o log `[OVNI teste] limpando OVNI` mostra qual nave estava lá.

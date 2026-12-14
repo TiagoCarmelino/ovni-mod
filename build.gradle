@@ -37,6 +37,15 @@ base {
 // Mojang ships Java 21 to end users in 1.21.1, so mods should target Java 21.
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
+// Testes automáticos (GameTest) ficam num source set separado, fora do JAR do mod.
+// Rode com .\gradlew.bat runGameTestServer (sem janela; usa a pasta run-gametest).
+sourceSets {
+    gametest {
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+}
+
 neoForge {
     // Specify the version of NeoForge to use.
     version = project.neo_version
@@ -69,6 +78,8 @@ neoForge {
         // The gametest system is also enabled by default for other run configs under the /test command.
         gameTestServer {
             type = "gameTestServer"
+            sourceSet = sourceSets.gametest
+            gameDirectory = project.file('run-gametest')
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
 
@@ -103,8 +114,17 @@ neoForge {
         // multi mod projects should define one per mod
         "${mod_id}" {
             sourceSet(sourceSets.main)
+            sourceSet(sourceSets.gametest)
         }
     }
+}
+
+neoForge.addModdingDependenciesTo(sourceSets.gametest)
+
+// O mundo dos testes é recriado a cada execução, para o estado salvo de uma rodada não afetar a outra.
+tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+    def mundoDeTeste = file('run-gametest/world')
+    doFirst { mundoDeTeste.deleteDir() }
 }
 
 // Sets up a dependency configuration called 'localRuntime'.

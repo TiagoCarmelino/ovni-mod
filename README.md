@@ -40,6 +40,10 @@ Num mundo com cheats ligados:
 
 `invocar`, `sombra`, `luzes` e `feixe` aceitam um jogador no final, por exemplo `/ovni invocar Tiago`. Só existe um OVNI por vez: `invocar` falha se já houver outro observando alguém.
 
+## Testes automáticos
+
+`.\gradlew.bat runGameTestServer` roda 8 testes da raridade, da superfície, de um OVNI por vez e das sombras no grupo, num servidor sem janela (pasta `run-gametest/`). Não precisa aceitar o EULA. No fim do log aparece `All 8 required tests passed :)` ou a lista dos que falharam. Os testes ficam em `src/gametest/` e não entram no `.jar` do mod.
+
 ## Colocar no seu modpack do CurseForge
 
 1. Rode `.\gradlew.bat build`.

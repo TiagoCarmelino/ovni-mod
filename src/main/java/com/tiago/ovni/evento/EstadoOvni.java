@@ -14,7 +14,7 @@ import net.minecraft.world.level.saveddata.SavedData;
  * Dormir pula a noite e conta como um dia a mais, igual para o jogador.
  */
 public final class EstadoOvni extends SavedData {
-    private static final String NOME = "ovni_estado";
+    static final String NOME = "ovni_estado";
     static final long NUNCA = Long.MIN_VALUE;
 
     /** Dia (índice a partir de 0) cuja noite já foi sorteada. */
@@ -32,7 +32,7 @@ public final class EstadoOvni extends SavedData {
     /** Dia (índice a partir de 0) da última aparição sozinha, ou NUNCA. */
     long ultimoDia = NUNCA;
 
-    private static final Factory<EstadoOvni> FABRICA = new Factory<>(EstadoOvni::new, EstadoOvni::carregar, null);
+    static final Factory<EstadoOvni> FABRICA = new Factory<>(EstadoOvni::new, EstadoOvni::carregar, null);
 
     public static EstadoOvni de(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(FABRICA, NOME);
