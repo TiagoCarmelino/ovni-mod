@@ -54,6 +54,25 @@ $env:JAVA_HOME = 'C:\Users\tiago\.jdks\jdk-21.0.13.1+2'
 .\gradlew.bat runClient
 ```
 
+### Multiplayer no próprio PC (servidor + 2 clientes)
+
+Use três terminais, cada um com `$env:JAVA_HOME` do JDK 21, abertos nesta ordem:
+
+```powershell
+.\gradlew.bat runServer    # espere "Done (...)! For help, type "help""
+.\gradlew.bat runClient    # jogador "Dev" (run/, com Iris + Bliss); Multijogador > Conexão direta > localhost
+.\gradlew.bat runClient2   # jogador "Amigo" (run-cliente2/, sem shader); já tenta entrar em localhost
+```
+
+- **Servidor (`runServer`):** fica em `run-server/` (ignorada pelo git), separado de `run/`. O `run/mods` tem Iris e Sodium, que são só de cliente. Usa `-Xmx2G` e sobe em ~4 s, sem janela.
+- **Primeira execução:** um `doFirst` no `build.gradle` cria o que ainda não existir:
+  - `server.properties` com `online-mode=false` (os clientes de desenvolvimento não têm conta), `enforce-secure-profile=false`, criativo, voo liberado, sem monstros e sem proteção de spawn;
+  - `ops.json` com "Dev" como operador nível 4 (UUID offline `380df991-f603-344c-a090-369bad2a924a`, o mesmo do `run/usernamecache.json`). O "Amigo" fica sem permissão.
+- **EULA:** não é preciso aceitar. No ambiente de desenvolvimento, o próprio jogo dispensa o `eula.txt` (`SharedConstants.IS_RUNNING_IN_IDE`), e isso foi conferido: o servidor subiu sem criar o arquivo.
+- **Segundo cliente (`client2`):** é o `runClient2`, com `--username Amigo --quickPlayMultiplayer localhost`, em `run-cliente2/` (ignorada pelo git), sem shader e com `-Xmx3G`. Se abrir antes de o servidor estar pronto, ele mostra erro de conexão; é só entrar de novo pelo menu. O `run-cliente2/config/ovni-client.toml` já vem com `logDepuracao = true`.
+- **Testes no `run/`:** o `runClient` continua como "Dev" no `run/`, para não mudar o UUID do jogador no mundo de teste.
+- **Classes de teste:** `client`, `client2` e `server` rodam com `neoforge.enableGameTest=true`, e a pasta `src/gametest` faz parte do mod, então a classe `TestesOvni` é carregada nesses jogos. Por isso o rastreador dela só liga no servidor de GameTest (`GameTestHooks.isGametestServer()`). O `preparar` se recusa a rodar fora dele, porque a limpeza remove todos os jogadores; um `/test` num jogo de verdade expulsaria todo mundo.
+
 ### Testes automáticos
 
 ```powershell
@@ -139,3 +158,10 @@ As duas primeiras rodadas mostraram três problemas, que foram corrigidos:
 - `/ovni invocar <UUID>` não aceita UUID como seletor de jogador. O teste passou a rodar o comando no lugar do jogador.
 
 O OVNI que o teste da caverna achou na primeira rodada foi explicado depois. Era a sobra do teste 7, que tinha falhado sem limpar, escondida num chunk descarregando (veja "Mundo limpo em todo teste"). Depois da proteção, a bateria rodou 10 vezes seguidas: 8/8 em todas, zero fantasmas e 5 OVNIs criados por rodada, todos com a origem esperada. Com uma falha de propósito no teste 7, a sobra foi detectada no início do teste seguinte, marcada como "invisível na busca do mundo" e removida, e os testes seguintes passaram.
+
+Ainda em 14 de dezembro de 2026, foram configurados o `runServer` (em `run-server/`) e o `runClient2` ("Amigo", em `run-cliente2/`) para testar o multiplayer no PC. Verificado:
+- `.\gradlew.bat build` passou, e `runServer runClient2 --dry-run` montou o grafo com o cache de configuração.
+- Um `runServer` sem janela subiu em ~4 s com o mod, em modo offline. Não pediu EULA, criou o `ops.json` com o Dev e foi parado em seguida.
+- Os GameTests continuam 8/8 com a trava do `isGametestServer`.
+
+Os dois clientes não foram abertos (regra de teste).

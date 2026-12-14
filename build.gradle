@@ -67,9 +67,24 @@ neoForge {
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
 
+        // Servidor dedicado para testar o multiplayer no próprio PC (.\gradlew.bat runServer).
+        // Fica em run-server/, separado do run/ do cliente (que tem Iris e Sodium, só de cliente).
+        // No ambiente de desenvolvimento o EULA é dispensado (não cria nem pede o eula.txt).
         server {
             server()
+            gameDirectory = project.file('run-server')
             programArgument '--nogui'
+            jvmArgument '-Xmx2G'
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        }
+
+        // Segundo cliente, com outro jogador ("Amigo"), para entrar no runServer junto com o runClient.
+        // Fica em run-cliente2/ (opções e configs próprias, sem shader) e já tenta entrar em localhost.
+        client2 {
+            client()
+            gameDirectory = project.file('run-cliente2')
+            programArguments.addAll '--username', 'Amigo', '--quickPlayMultiplayer', 'localhost'
+            jvmArgument '-Xmx3G'
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
 
@@ -125,6 +140,38 @@ neoForge.addModdingDependenciesTo(sourceSets.gametest)
 tasks.matching { it.name == 'runGameTestServer' }.configureEach {
     def mundoDeTeste = file('run-gametest/world')
     doFirst { mundoDeTeste.deleteDir() }
+}
+
+// Primeira execução do runServer: prepara o servidor de teste local. Nada é sobrescrito se já existir.
+//  - server.properties com online-mode=false (os clientes de desenvolvimento não têm conta Mojang);
+//  - ops.json com o jogador "Dev" (o runClient) como operador; o "Amigo" (runClient2) fica sem permissão.
+// O EULA não é tocado aqui: no ambiente de desenvolvimento o próprio jogo dispensa o eula.txt
+// (SharedConstants.IS_RUNNING_IN_IDE). Um servidor de verdade, com o .jar, continua pedindo.
+tasks.matching { it.name == 'runServer' }.configureEach {
+    def pastaServidor = file('run-server')
+    doFirst {
+        pastaServidor.mkdirs()
+        def propriedades = new File(pastaServidor, 'server.properties')
+        if (!propriedades.exists()) {
+            propriedades.setText([
+                    '# Servidor local para testar o OVNI com dois clientes (criado pelo build.gradle)',
+                    'online-mode=false',
+                    'enforce-secure-profile=false',
+                    'motd=OVNI - teste multiplayer',
+                    'gamemode=creative',
+                    'allow-flight=true',
+                    'spawn-monsters=false',
+                    'spawn-protection=0',
+                    'max-players=4',
+                    ''
+            ].join('\n'), 'UTF-8')
+        }
+        def operadores = new File(pastaServidor, 'ops.json')
+        if (!operadores.exists()) {
+            def uuidDev = UUID.nameUUIDFromBytes('OfflinePlayer:Dev'.getBytes('UTF-8'))
+            operadores.setText('[{"uuid":"' + uuidDev + '","name":"Dev","level":4,"bypassesPlayerLimit":false}]\n', 'UTF-8')
+        }
+    }
 }
 
 // Sets up a dependency configuration called 'localRuntime'.

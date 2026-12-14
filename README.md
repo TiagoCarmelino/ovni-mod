@@ -40,6 +40,10 @@ Num mundo com cheats ligados:
 
 `invocar`, `sombra`, `luzes` e `feixe` aceitam um jogador no final, por exemplo `/ovni invocar Tiago`. Só existe um OVNI por vez: `invocar` falha se já houver outro observando alguém.
 
+## Multiplayer no próprio PC
+
+Abra três terminais, nesta ordem: `.\gradlew.bat runServer` (espere o "Done"), `.\gradlew.bat runClient` (jogador "Dev", operador; entre por Multijogador > Conexão direta > `localhost`) e `.\gradlew.bat runClient2` (jogador "Amigo", sem permissão de comandos; entra sozinho em `localhost`). O servidor fica em `run-server/` e o segundo cliente em `run-cliente2/`. No ambiente de desenvolvimento não é preciso aceitar o EULA.
+
 ## Testes automáticos
 
 `.\gradlew.bat runGameTestServer` roda 8 testes da raridade, da superfície, de um OVNI por vez e das sombras no grupo, num servidor sem janela (pasta `run-gametest/`). Não precisa aceitar o EULA. No fim do log aparece `All 8 required tests passed :)` ou a lista dos que falharam. Os testes ficam em `src/gametest/` e não entram no `.jar` do mod.

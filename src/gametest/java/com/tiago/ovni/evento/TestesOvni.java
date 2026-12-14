@@ -31,6 +31,7 @@ import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.GameTestHooks;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
@@ -83,8 +84,11 @@ public final class TestesOvni {
     private static int fantasmas = 0;
 
     static {
-        // Esta classe é carregada (e este bloco roda) quando o NeoForge registra os GameTests.
-        NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, TestesOvni::aoEntrarNoMundo);
+        // Esta classe é carregada (e este bloco roda) quando o NeoForge registra os GameTests, o que
+        // também acontece no runClient e no runServer. O rastreio só liga no servidor de GameTest.
+        if (GameTestHooks.isGametestServer()) {
+            NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, TestesOvni::aoEntrarNoMundo);
+        }
     }
 
     private static void aoEntrarNoMundo(EntityJoinLevelEvent evento) {
@@ -509,6 +513,8 @@ public final class TestesOvni {
      */
     private static MinecraftServer preparar(GameTestHelper h, long dayTime) {
         MinecraftServer server = h.getLevel().getServer();
+        // Os testes removem todos os jogadores: nunca rodar num jogo de verdade (por exemplo, /test no runClient).
+        confere(GameTestHooks.isGametestServer(), "estes testes só rodam no .\\gradlew.bat runGameTestServer");
         String anterior = testeAtual;
         testeAtual = StackWalker.getInstance().walk(s -> s.skip(1).findFirst().map(StackWalker.StackFrame::getMethodName).orElse("?"));
         OvniMod.LOGGER.info("[OVNI teste] começando {} (antes: {})", testeAtual, anterior);

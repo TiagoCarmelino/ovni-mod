@@ -41,3 +41,5 @@ repo/
 
 ### Testes automáticos (GameTest) ###
 run-gametest/
+run-server/
+run-cliente2/
