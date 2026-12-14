@@ -41,5 +41,9 @@
   },
   "ovni.brilho_eco": {
     "sounds": [{"name": "minecraft:block.amethyst_block.resonate", "type": "event"}]
+  },
+  "ovni.abducao": {
+    "subtitle": "ovni.legenda.abducao",
+    "sounds": [{"name": "minecraft:block.beacon.power_select", "type": "event"}]
   }
 }

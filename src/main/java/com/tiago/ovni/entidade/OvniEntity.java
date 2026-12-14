@@ -6,6 +6,7 @@ import com.tiago.ovni.rede.BrilhoPayload;
 import net.neoforged.neoforge.network.PacketDistributor;
 import com.tiago.ovni.evento.EventosOvni;
 import com.tiago.ovni.evento.Luzes;
+import com.tiago.ovni.evento.MarcasNoChao;
 import com.tiago.ovni.evento.Sombras;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
@@ -112,6 +113,13 @@ public class OvniEntity extends Mob {
     private int proximoZumbido = 40;
     private int proximoFeixe = 300;
     private int ticksFeixe;
+    /** Quanto o feixe já foi segurado além dos 3 s, esperando um animal terminar de subir. */
+    private int ticksFeixeExtra;
+    /** O feixe segura no máximo isto além do normal (~20 s), mesmo com animal subindo. */
+    private static final int FEIXE_EXTRA_MAXIMO = 400;
+    private final Abducao abducao = new Abducao(this);
+    /** Onde os feixes bateram no chão neste encontro (até 3): ali ficam as marcas quando ela vai embora. */
+    private final List<BlockPos> ondeOFeixeBateu = new ArrayList<>();
     private int proximoEfeito = 200;
     private int proximaSombra = 100;
     /** De quem é a vez de receber a próxima sombra, no grupo. */
@@ -253,15 +261,41 @@ public class OvniEntity extends Mob {
 
     private void ligarFeixe(ServerLevel level, @Nullable Player alvo) {
         this.ticksFeixe = DURACAO_FEIXE;
+        this.ticksFeixeExtra = 0;
+        this.abducao.novoFeixe();
         this.proximoFeixe = 300 + this.random.nextInt(400);
         if (alvo != null) {
             Visao.somNaDirecao(level, alvo, this.position(), ModSons.FEIXE.get(), 0.5F, 0.6F);
         }
         atualizarFeixe(level);
+        lembrarOndeOFeixeBateu(level);
+    }
+
+    /** Guarda o centro do feixe no chão (sem repetir o mesmo lugar), para a marca da ida embora. */
+    private void lembrarOndeOFeixeBateu(ServerLevel level) {
+        int x = this.getBlockX();
+        int z = this.getBlockZ();
+        BlockPos centro = new BlockPos(x, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z);
+        for (BlockPos p : this.ondeOFeixeBateu) {
+            if (p.distSqr(centro) < 6.0 * 6.0) return;
+        }
+        this.ondeOFeixeBateu.add(centro);
+        if (this.ondeOFeixeBateu.size() > 3) this.ondeOFeixeBateu.remove(0);
+    }
+
+    /** Onde os feixes deste encontro bateram. Para os testes. */
+    public List<BlockPos> ondeOFeixeBateu() {
+        return List.copyOf(this.ondeOFeixeBateu);
+    }
+
+    /** A abdução deste OVNI. Para os testes. */
+    public Abducao abducao() {
+        return this.abducao;
     }
 
     private void desligarFeixe(ServerLevel level) {
         this.ticksFeixe = 0;
+        this.abducao.soltarTodos(level);
         this.entityData.set(DATA_CHAO_FEIXE, FEIXE_DESLIGADO);
         Luzes.apagarLuzDoFeixe(level.getServer(), this.getUUID());
     }
@@ -423,10 +457,17 @@ public class OvniEntity extends Mob {
 
         // De vez em quando, solta um feixe de luz até o chão (sozinho, só depois de terminar a descida)
         if (this.ticksFeixe > 0) {
-            this.ticksFeixe--;
+            this.abducao.tick(level);
+            // Com um animal ainda subindo, o feixe espera ele chegar (até um limite).
+            boolean segurar = this.ticksFeixe == 1 && this.abducao.levando() && this.ticksFeixeExtra < FEIXE_EXTRA_MAXIMO;
+            if (segurar) {
+                this.ticksFeixeExtra++;
+            } else {
+                this.ticksFeixe--;
+            }
             if (this.ticksFeixe == 0) {
                 desligarFeixe(level);
-            } else if (this.ticksFeixe % 4 == 0) {
+            } else if ((segurar ? this.ticksFeixeExtra : this.ticksFeixe) % 4 == 0) {
                 atualizarFeixe(level);
             }
         } else if (!descendo && !foraDaSuperficie && --this.proximoFeixe <= 0) {
@@ -533,6 +574,13 @@ public class OvniEntity extends Mob {
         this.entityData.set(DATA_OBSERVANDO, false);
         this.entityData.set(DATA_CHEGANDO, false);
         desligarFeixe(level);
+        // Provas de que ela passou: onde o feixe bateu fica um círculo queimado no chão.
+        if (OvniConfig.MARCAS.get()) {
+            for (BlockPos centro : this.ondeOFeixeBateu) {
+                MarcasNoChao.criar(level, centro, OvniConfig.RAIO_MARCA.get(), MarcasNoChao.sortearDesenho(this.random));
+            }
+        }
+        this.ondeOFeixeBateu.clear();
         this.ticksCarga = 0;
         Vec3 longe = new Vec3(this.random.nextDouble() - 0.5, 0.0, this.random.nextDouble() - 0.5);
         if (alvo != null) longe = new Vec3(this.getX() - alvo.getX(), 0.0, this.getZ() - alvo.getZ());
@@ -597,6 +645,7 @@ public class OvniEntity extends Mob {
         // Sumiu de qualquer jeito (fugiu, /ovni sumir, chunk descarregou): tira a luz do feixe
         if (this.level() instanceof ServerLevel level) {
             Luzes.apagarLuzDoFeixe(level.getServer(), this.getUUID());
+            this.abducao.soltarTodos(level);
         }
         super.remove(motivo);
     }

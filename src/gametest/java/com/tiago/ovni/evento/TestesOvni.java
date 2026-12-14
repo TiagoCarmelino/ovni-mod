@@ -4,11 +4,30 @@ import com.mojang.authlib.GameProfile;
 import com.tiago.ovni.ModEntidades;
 import com.tiago.ovni.OvniConfig;
 import com.tiago.ovni.OvniMod;
+import com.tiago.ovni.entidade.Abducao;
 import com.tiago.ovni.entidade.OvniEntity;
 import com.tiago.ovni.entidade.SombraEntity;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.animal.Chicken;
+import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.animal.Sheep;
+import net.minecraft.world.entity.animal.horse.Horse;
+import net.minecraft.world.entity.decoration.LeashFenceKnotEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.BedBlock;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.CropBlock;
+import net.minecraft.world.level.block.DoublePlantBlock;
+import net.minecraft.world.level.block.state.properties.BedPart;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -49,7 +68,7 @@ import java.util.stream.Collectors;
 import java.util.regex.Pattern;
 
 /**
- * Testes automáticos da raridade, da superfície e da regra de um OVNI por vez.
+ * Testes automáticos da raridade, da superfície, da regra de um OVNI por vez, da abdução e das marcas no chão.
  * Rodam no servidor de GameTest, sem janela: {@code .\gradlew.bat runGameTestServer}.
  *
  * Cada teste está num lote (batch) próprio, então eles rodam um depois do outro: todos mexem no
@@ -73,6 +92,8 @@ public final class TestesOvni {
     private static final String NOME_FALSO = "test-mock-player";
 
     private static final List<ChunkPos> FORCADOS = new ArrayList<>();
+    /** Animais criados pelos testes da abdução (tirados do mundo na limpeza). */
+    private static final List<Mob> ANIMAIS = new ArrayList<>();
 
     // ---- Rastreio de tudo o que o mod cria, para nada sobrar entre os testes ----
 
@@ -504,6 +525,302 @@ public final class TestesOvni {
     }
 
     // =====================================================================
+    // 9. Abdução: só animais da lista branca do Minecraft, nunca os protegidos, no máximo 3
+    // =====================================================================
+
+    @GameTest(template = PALCO, skyAccess = true, batch = "ovni_9_abducao", timeoutTicks = 2400)
+    public static void abducaoLevaSoAnimaisPermitidosNoMaximo3(GameTestHelper h) {
+        MinecraftServer server = preparar(h, MEIA_NOITE);
+        ServerLevel level = h.getLevel();
+        ServerPlayer jogador = jogadorNoServidor(h, 8, 0, 8);
+        forcarChunks(level, jogador.blockPosition(), 9);
+        List<OvniEntity> nave = new ArrayList<>();
+        List<Mob> permitidos = new ArrayList<>();
+        Map<Mob, String> protegidos = new java.util.LinkedHashMap<>();
+        Mob[] renomeado = {null};
+        List<String> violacoes = new ArrayList<>();
+
+        // As regras, sem mundo: lista branca só com o namespace "minecraft".
+        List<String> padrao = List.of("cow", "sheep", "pig", "chicken", "horse");
+        confere(Abducao.naListaBranca(ResourceLocation.withDefaultNamespace("cow"), padrao), "minecraft:cow devia estar na lista");
+        confere(Abducao.naListaBranca(ResourceLocation.withDefaultNamespace("pig"), List.of("minecraft:pig")), "\"minecraft:pig\" na lista devia valer");
+        confere(!Abducao.naListaBranca(ResourceLocation.withDefaultNamespace("mooshroom"), padrao), "a vaca de cogumelo não está na lista");
+        confere(!Abducao.naListaBranca(ResourceLocation.fromNamespaceAndPath("outromod", "cow"), padrao), "outromod:cow nunca pode ser levado");
+        confere(!Abducao.naListaBranca(ResourceLocation.fromNamespaceAndPath("outromod", "cow"), List.of("outromod:cow", "cow")),
+                "outromod:cow nunca pode ser levado, mesmo se estiver na lista");
+        confere(!Abducao.naListaBranca(ResourceLocation.fromNamespaceAndPath(OvniMod.MODID, "sombra"), List.of("ovni:sombra", "sombra")),
+                "ovni:sombra nunca pode ser levado, mesmo se estiver na lista");
+        confere(AnimalDeOutroMod.TIPO != null, "a vaca de outro mod (outromod:cow) não foi registrada no servidor de teste");
+        confere(!Abducao.podeLevar(AnimalDeOutroMod.TIPO.create(level), List.of("cow", "outromod:cow", "minecraft:cow")),
+                "a vaca de outro mod nunca pode ser levada, mesmo se estiver na lista");
+        confere(!Abducao.podeLevar(ModEntidades.SOMBRA.get().create(level), List.of("ovni:sombra", "sombra")), "a sombra nunca pode ser levada");
+        confere(!Abducao.podeLevar(jogador, padrao), "um jogador nunca pode ser levado");
+
+        h.startSequence()
+                .thenWaitUntil(() -> chunksProntos(level))
+                .thenExecute(() -> confereMundoLimpo(server, "chunks prontos"))
+                .thenExecute(() -> {
+                    OvniEntity ovni = EventosOvni.invocar(jogador);
+                    confere(ovni != null, "não deu para invocar o OVNI: " + descreverOvniAtivo(server));
+                    nave.add(ovni);
+                })
+                .thenWaitUntil(() -> confere(!primeira(nave).chegando() && primeira(nave).ativa(), "o OVNI ainda está descendo"))
+                .thenExecute(() -> {
+                    OvniEntity ovni = primeira(nave);
+                    double cx = ovni.getX();
+                    double cz = ovni.getZ();
+                    // Cinco permitidos, mais longe do centro (a nave pega primeiro os mais perto: se uma regra
+                    // falhar, ela pega um protegido antes).
+                    permitidos.add(animal(level, EntityType.COW, cx, cz, 0, 6.5));
+                    permitidos.add(animal(level, EntityType.SHEEP, cx, cz, 1, 6.5));
+                    permitidos.add(animal(level, EntityType.PIG, cx, cz, 2, 6.5));
+                    permitidos.add(animal(level, EntityType.CHICKEN, cx, cz, 3, 6.5));
+                    permitidos.add(animal(level, EntityType.HORSE, cx, cz, 4, 6.5));
+
+                    // Protegidos, mais perto do centro do feixe.
+                    Sheep comNome = animal(level, EntityType.SHEEP, cx, cz, 0, 2.5);
+                    comNome.setCustomName(Component.literal("Dolly"));
+                    protegidos.put(comNome, "ovelha com nome");
+                    Horse domado = animal(level, EntityType.HORSE, cx, cz, 1, 2.5);
+                    domado.setTamed(true);
+                    domado.setOwnerUUID(jogador.getUUID());
+                    protegidos.put(domado, "cavalo domado com dono");
+                    Pig naCorda = animal(level, EntityType.PIG, cx, cz, 2, 2.5);
+                    BlockPos cerca = BlockPos.containing(naCorda.getX() + 1.5, naCorda.getY(), naCorda.getZ());
+                    level.setBlockAndUpdate(cerca, Blocks.OAK_FENCE.defaultBlockState());
+                    naCorda.setLeashedTo(LeashFenceKnotEntity.getOrCreateKnot(level, cerca), true);
+                    protegidos.put(naCorda, "porco preso na corda");
+                    Pig montado = animal(level, EntityType.PIG, cx, cz, 3, 2.5);
+                    Chicken montando = animal(level, EntityType.CHICKEN, cx, cz, 3, 2.5);
+                    montando.startRiding(montado, true);
+                    protegidos.put(montado, "porco montado");
+                    protegidos.put(montando, "galinha montando");
+                    Pig comSela = animal(level, EntityType.PIG, cx, cz, 4, 2.5);
+                    comSela.equipSaddle(new ItemStack(Items.SADDLE), null);
+                    protegidos.put(comSela, "porco com sela");
+                    protegidos.put(animal(level, EntityType.MOOSHROOM, cx, cz, 5, 3.5), "vaca de cogumelo (fora da lista)");
+                    protegidos.put(animal(level, EntityType.GOAT, cx, cz, 6, 3.5), "cabra (fora da lista)");
+                    protegidos.put(animal(level, AnimalDeOutroMod.TIPO, cx, cz, 7, 3.5), "vaca de outro mod (outromod:cow, com a lista padrão)");
+                    for (Mob m : protegidos.keySet()) {
+                        confere(m.isAlive() && m.level() == level, "o animal de teste não entrou no mundo: " + protegidos.get(m));
+                    }
+                    confere(ovni.soltarFeixe(), "o OVNI não soltou o feixe");
+                })
+                // Enquanto o feixe estiver ligado: nenhum protegido sobe. O primeiro que começar a subir
+                // ganha um nome no meio do caminho e tem de ser solto na hora.
+                .thenExecuteFor(20, () -> anotarProtegidos(protegidos, violacoes))
+                .thenWaitUntil(() -> {
+                    anotarProtegidos(protegidos, violacoes);
+                    OvniEntity ovni = primeira(nave);
+                    if (renomeado[0] == null) {
+                        for (Mob m : permitidos) {
+                            if (m.getPersistentData().contains(Abducao.MARCA) && m.getY() > alturaDoChao(level, m) + 3.0) {
+                                m.setCustomName(Component.literal("Mimosa"));
+                                renomeado[0] = m;
+                                break;
+                            }
+                        }
+                    }
+                    confere(!ovni.soltandoFeixe(), "o feixe ainda está ligado (levando " + ovni.abducao().levadosNoFeixe() + ")");
+                })
+                .thenExecute(() -> {
+                    anotarProtegidos(protegidos, violacoes);
+                    confere(violacoes.isEmpty(), "regras da abdução quebradas: " + violacoes);
+                    confere(renomeado[0] != null, "nenhum animal chegou a subir");
+                    Mob mimosa = renomeado[0];
+                    confere(mimosa.isAlive() && !mimosa.isRemoved(), "o animal que ganhou nome no meio da subida foi levado mesmo assim");
+                    confere(!mimosa.getPersistentData().contains(Abducao.MARCA) && mimosa.hasEffect(MobEffects.SLOW_FALLING),
+                            "o animal que ganhou nome devia ser solto com Queda Lenta");
+                    long levados = permitidos.stream().filter(Entity::isRemoved).count();
+                    long sobraram = permitidos.stream().filter(m -> m.isAlive() && !m.isRemoved()).count();
+                    OvniMod.LOGGER.info("[OVNI teste] abdução: {} levado(s), {} ficaram (1 deles ganhou nome no meio da subida)", levados, sobraram);
+                    confere(levados == OvniConfig.ABDUCAO_MAXIMO.get(), "deviam ser levados " + OvniConfig.ABDUCAO_MAXIMO.get() + " animais, foram " + levados);
+                    for (Mob m : permitidos) {
+                        if (m.isRemoved()) {
+                            confere(m.getRemovalReason() == Entity.RemovalReason.DISCARDED, "um animal levado não sumiu do jeito certo: " + m.getRemovalReason());
+                        } else {
+                            confere(!m.getPersistentData().contains(Abducao.MARCA) && !m.isNoGravity(), "um animal que ficou continua flutuando");
+                        }
+                    }
+                    // A marca no chão aparece quando ela vai embora.
+                    OvniEntity ovni = primeira(nave);
+                    List<BlockPos> centros = ovni.ondeOFeixeBateu();
+                    confere(!centros.isEmpty(), "o OVNI não lembrou onde o feixe bateu");
+                    ovni.irEmbora();
+                    BlockPos c = centros.get(0);
+                    int topo = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, c.getX(), c.getZ()) - 1;
+                    int podzol = 0;
+                    for (int dx = -6; dx <= 6; dx++) {
+                        for (int dz = -6; dz <= 6; dz++) {
+                            if (level.getBlockState(new BlockPos(c.getX() + dx, topo, c.getZ() + dz)).is(Blocks.PODZOL)) podzol++;
+                        }
+                    }
+                    OvniMod.LOGGER.info("[OVNI teste] marca da ida embora em {}: {} bloco(s) de podzol", c.toShortString(), podzol);
+                    confere(podzol >= 12, "a marca da ida embora não apareceu no chão (podzol: " + podzol + ")");
+                })
+                .thenExecute(() -> limpar(h))
+                .thenSucceed();
+    }
+
+    /** Anota (sem lançar, porque dentro de thenWaitUntil uma falha só faria tentar de novo) qualquer protegido que subiu ou sumiu. */
+    private static void anotarProtegidos(Map<Mob, String> protegidos, List<String> violacoes) {
+        for (Map.Entry<Mob, String> e : protegidos.entrySet()) {
+            Mob m = e.getKey();
+            String erro = m.isRemoved() ? "o OVNI levou um animal protegido: " + e.getValue()
+                    : m.getPersistentData().contains(Abducao.MARCA) || m.isNoGravity() ? "um animal protegido começou a subir: " + e.getValue()
+                    // Queda Lenta = foi pego pelo feixe e solto depois (a segunda trava), o que também não pode.
+                    : m.hasEffect(MobEffects.SLOW_FALLING) ? "um animal protegido foi pego pelo feixe (e solto): " + e.getValue() : null;
+            if (erro != null && !violacoes.contains(erro)) violacoes.add(erro);
+        }
+    }
+
+    // =====================================================================
+    // 10. Marca no chão: só grama, terra e plantas; nunca blocos colocados
+    // =====================================================================
+
+    @GameTest(template = PALCO, skyAccess = true, batch = "ovni_10_marca_blocos", timeoutTicks = 200)
+    public static void marcaNaoTocaEmBlocosColocados(GameTestHelper h) {
+        preparar(h, 6000L);
+        int raio = OvniConfig.RAIO_MARCA.get();
+        chaoDeGrama(h);
+        // Plantas que devem sumir.
+        h.setBlock(new BlockPos(7, 0, 7), Blocks.POPPY.defaultBlockState());
+        h.setBlock(new BlockPos(9, 0, 9), Blocks.DANDELION.defaultBlockState());
+        h.setBlock(new BlockPos(8, 0, 6), Blocks.SHORT_GRASS.defaultBlockState());
+        plantaAlta(h, new BlockPos(6, 0, 8), Blocks.ROSE_BUSH);
+        plantaAlta(h, new BlockPos(10, 0, 8), Blocks.TALL_GRASS);
+        // Blocos de jogador que nunca podem mudar.
+        h.setBlock(new BlockPos(5, -1, 9), Blocks.OAK_PLANKS.defaultBlockState());
+        h.setBlock(new BlockPos(11, -1, 7), Blocks.STONE_BRICKS.defaultBlockState());
+        h.setBlock(new BlockPos(9, 0, 6), Blocks.TORCH.defaultBlockState());
+        h.setBlock(new BlockPos(7, 0, 10), Blocks.OAK_PLANKS.defaultBlockState());
+        h.setBlock(new BlockPos(4, 0, 8), Blocks.OAK_SAPLING.defaultBlockState());
+        h.setBlock(new BlockPos(8, -1, 11), Blocks.DIRT_PATH.defaultBlockState());
+
+        MarcasNoChao.Resultado r = MarcasNoChao.criar(h.getLevel(), h.absolutePos(new BlockPos(8, 0, 8)), raio, false);
+        OvniMod.LOGGER.info("[OVNI teste] marca simples: {}", r);
+        confere(r.mudados() > 40, "a marca mudou poucos blocos: " + r.mudados());
+
+        confereBloco(h, 5, -1, 9, Blocks.OAK_PLANKS, "as tábuas do chão foram trocadas");
+        confereBloco(h, 11, -1, 7, Blocks.STONE_BRICKS, "os tijolos de pedra foram trocados");
+        confereBloco(h, 9, 0, 6, Blocks.TORCH, "a tocha sumiu");
+        confereBloco(h, 9, -1, 6, Blocks.GRASS_BLOCK, "a grama debaixo da tocha foi trocada");
+        confereBloco(h, 7, 0, 10, Blocks.OAK_PLANKS, "o bloco de tábuas sumiu");
+        confereBloco(h, 7, -1, 10, Blocks.GRASS_BLOCK, "a grama debaixo do bloco de tábuas foi trocada");
+        confereBloco(h, 4, 0, 8, Blocks.OAK_SAPLING, "a muda sumiu");
+        confereBloco(h, 4, -1, 8, Blocks.GRASS_BLOCK, "a grama debaixo da muda foi trocada");
+        confereBloco(h, 8, -1, 11, Blocks.DIRT_PATH, "o caminho de terra foi trocado");
+
+        for (BlockPos p : List.of(new BlockPos(7, 0, 7), new BlockPos(9, 0, 9), new BlockPos(8, 0, 6),
+                new BlockPos(6, 0, 8), new BlockPos(6, 1, 8), new BlockPos(10, 0, 8), new BlockPos(10, 1, 8))) {
+            confere(h.getBlockState(p).isAir(), "a planta em " + p.toShortString() + " devia sumir, está " + h.getBlockState(p));
+        }
+        BlockState meio = h.getBlockState(new BlockPos(8, -1, 8));
+        confere(meio.is(Blocks.COARSE_DIRT) || meio.is(Blocks.PODZOL), "o meio da marca devia ser terra grossa ou podzol: " + meio);
+        confereBloco(h, 8, -1, 8 - raio, Blocks.PODZOL, "a borda da marca devia ser podzol");
+        confereBloco(h, 8 + raio, -1, 8, Blocks.PODZOL, "a borda da marca devia ser podzol");
+        confereBloco(h, 8, -1, 8 + raio + 2, Blocks.GRASS_BLOCK, "fora da marca a grama devia ficar");
+
+        // Com desenho: o desenho e a borda mudam, as mesmas proteções valem.
+        chaoDeGrama(h);
+        h.setBlock(new BlockPos(5, -1, 9), Blocks.OAK_PLANKS.defaultBlockState());
+        MarcasNoChao.Resultado d = MarcasNoChao.criar(h.getLevel(), h.absolutePos(new BlockPos(8, 0, 8)), raio, true);
+        OvniMod.LOGGER.info("[OVNI teste] marca com desenho: {}", d);
+        confereBloco(h, 5, -1, 9, Blocks.OAK_PLANKS, "as tábuas do chão foram trocadas (com desenho)");
+        confereBloco(h, 8, -1, 8 - raio, Blocks.PODZOL, "a borda da marca com desenho devia ser podzol");
+        confereBloco(h, 8, -1, 8, Blocks.COARSE_DIRT, "o centro do desenho devia ser terra grossa");
+        terminar(h);
+    }
+
+    // =====================================================================
+    // 11. Marca no chão: nada muda a até 8 blocos de baús e camas
+    // =====================================================================
+
+    @GameTest(template = PALCO, skyAccess = true, batch = "ovni_11_marca_bau_cama", timeoutTicks = 200)
+    public static void marcaNaoMexePertoDeBausECamas(GameTestHelper h) {
+        preparar(h, 6000L);
+        int raio = OvniConfig.RAIO_MARCA.get();
+        BlockPos centro = h.absolutePos(new BlockPos(8, 0, 8));
+
+        // Baú em (1, 0, 8): as colunas a até 8 blocos dele (x <= 9 na linha do meio) ficam intactas.
+        chaoDeGrama(h);
+        h.setBlock(new BlockPos(1, 0, 8), Blocks.CHEST.defaultBlockState());
+        h.setBlock(new BlockPos(7, 0, 9), Blocks.POPPY.defaultBlockState());
+        MarcasNoChao.Resultado bau = MarcasNoChao.criar(h.getLevel(), centro, raio, false);
+        OvniMod.LOGGER.info("[OVNI teste] marca perto do baú: {}", bau);
+        confere(bau.protegidas() > 0, "nenhuma coluna foi protegida pelo baú");
+        confereBloco(h, 1, 0, 8, Blocks.CHEST, "o baú sumiu");
+        for (int x = 3; x <= 9; x++) confereBloco(h, x, -1, 8, Blocks.GRASS_BLOCK, "a grama a até 8 blocos do baú foi trocada (x=" + x + ")");
+        confereBloco(h, 7, 0, 9, Blocks.POPPY, "a flor a até 8 blocos do baú sumiu");
+        confere(!h.getBlockState(new BlockPos(12, -1, 8)).is(Blocks.GRASS_BLOCK), "longe do baú a marca devia aparecer");
+
+        // Cama em (14, 0, 8)-(14, 0, 7): as colunas a até 8 blocos dela (x >= 6 na linha do meio) ficam intactas.
+        h.setBlock(new BlockPos(1, 0, 8), Blocks.AIR.defaultBlockState());
+        chaoDeGrama(h);
+        BlockState pe = Blocks.RED_BED.defaultBlockState().setValue(BedBlock.FACING, Direction.NORTH).setValue(BedBlock.PART, BedPart.FOOT);
+        h.setBlock(new BlockPos(14, 0, 8), pe);
+        h.setBlock(new BlockPos(14, 0, 7), pe.setValue(BedBlock.PART, BedPart.HEAD));
+        MarcasNoChao.Resultado cama = MarcasNoChao.criar(h.getLevel(), centro, raio, false);
+        OvniMod.LOGGER.info("[OVNI teste] marca perto da cama: {}", cama);
+        confere(cama.protegidas() > 0, "nenhuma coluna foi protegida pela cama");
+        confere(h.getBlockState(new BlockPos(14, 0, 8)).getBlock() instanceof BedBlock, "a cama sumiu");
+        for (int x = 6; x <= 13; x++) confereBloco(h, x, -1, 8, Blocks.GRASS_BLOCK, "a grama a até 8 blocos da cama foi trocada (x=" + x + ")");
+        confere(!h.getBlockState(new BlockPos(4, -1, 8)).is(Blocks.GRASS_BLOCK), "longe da cama a marca devia aparecer");
+        terminar(h);
+    }
+
+    // =====================================================================
+    // 12. /ovni marca numa plantação de trigo: deita o trigo, nunca queima
+    // =====================================================================
+
+    @GameTest(template = PALCO, skyAccess = true, batch = "ovni_12_marca_trigo", timeoutTicks = 200)
+    public static void marcaNoTrigoDeitaEmVezDeQueimar(GameTestHelper h) {
+        MinecraftServer server = preparar(h, 6000L);
+        int raio = OvniConfig.RAIO_MARCA.get();
+        BlockState maduro = ((CropBlock) Blocks.WHEAT).getStateForAge(7);
+        for (int x = 0; x <= 15; x++) {
+            for (int z = 0; z <= 15; z++) {
+                h.setBlock(new BlockPos(x, -2, z), Blocks.DIRT.defaultBlockState());
+                h.setBlock(new BlockPos(x, -1, z), Blocks.FARMLAND.defaultBlockState());
+                h.setBlock(new BlockPos(x, 0, z), maduro);
+            }
+        }
+        ServerPlayer jogador = jogadorNoServidor(h, 8, 0, 8);
+        String saida = comandoComo(server, jogador, "ovni marca desenho");
+        OvniMod.LOGGER.info("[OVNI teste] /ovni marca desenho no trigo: {}", saida.trim());
+        confere(saida.contains("com desenho"), "/ovni marca desenho não respondeu: " + saida);
+
+        int deitados = 0;
+        int intactos = 0;
+        int anel = 0;
+        // Sem as bordas do palco: no canto fica o bloco de estrutura do próprio GameTest.
+        for (int x = 1; x <= 14; x++) {
+            for (int z = 1; z <= 14; z++) {
+                double d = Math.sqrt((x - 8) * (x - 8) + (z - 8) * (z - 8));
+                BlockState solo = h.getBlockState(new BlockPos(x, -1, z));
+                BlockState planta = h.getBlockState(new BlockPos(x, 0, z));
+                confere(solo.is(Blocks.FARMLAND), "a terra arada em " + x + "," + z + " virou " + solo + " (não pode queimar)");
+                if (d > raio + 1.0) {
+                    confere(planta == maduro, "o trigo fora da marca mudou em " + x + "," + z + ": " + planta);
+                    continue;
+                }
+                if (planta.isAir()) {
+                    anel++;
+                } else {
+                    confere(planta.is(Blocks.WHEAT), "na marca só pode haver trigo ou terra arada, há " + planta + " em " + x + "," + z);
+                    if (planta == maduro) intactos++;
+                    else if (((CropBlock) Blocks.WHEAT).getAge(planta) == 0) deitados++;
+                }
+            }
+        }
+        OvniMod.LOGGER.info("[OVNI teste] trigo: {} deitado(s), {} intacto(s), {} no anel de terra arada", deitados, intactos, anel);
+        confere(deitados > 0, "o desenho não deitou nenhum trigo");
+        confere(intactos > 0, "o desenho deitou o trigo todo (devia deixar o fundo intacto)");
+        confere(anel >= 12, "o anel da borda devia ficar só com a terra arada (" + anel + ")");
+        terminar(h);
+    }
+
+    // =====================================================================
     // Ajudantes
     // =====================================================================
 
@@ -551,6 +868,11 @@ public final class TestesOvni {
             if (!e.isRemoved()) e.discard();
         }
         CRIADAS.clear();
+        for (Mob m : ANIMAIS) {
+            if (m.getVehicle() != null) m.stopRiding();
+            if (!m.isRemoved()) m.discard();
+        }
+        ANIMAIS.clear();
         Luzes.restaurarTudo(server);
         ServerLevel mundo = server.overworld();
         for (ChunkPos c : FORCADOS) mundo.setChunkForced(c.x, c.z, false);
@@ -598,6 +920,45 @@ public final class TestesOvni {
                         && !estado.caiu && !estado.forcado && estado.momento == -1L
                         && estado.chanceUsada == 0.0 && estado.motivoSemSorteio.isEmpty(),
                 "o estado salvo não ficou zerado");
+    }
+
+    /** Um animal parado (sem IA) a {@code dist} blocos do centro, no chão, na direção {@code indice} (de 8). */
+    private static <T extends Mob> T animal(ServerLevel level, EntityType<T> tipo, double cx, double cz, int indice, double dist) {
+        T m = tipo.create(level);
+        if (m == null) throw new GameTestAssertException("não deu para criar " + tipo);
+        double ang = indice * Math.PI / 4.0 + dist * 0.3;
+        double x = cx + Math.cos(ang) * dist;
+        double z = cz + Math.sin(ang) * dist;
+        int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, Mth.floor(x), Mth.floor(z));
+        m.moveTo(x, y, z, 0.0F, 0.0F);
+        m.setNoAi(true);
+        level.addFreshEntity(m);
+        ANIMAIS.add(m);
+        return m;
+    }
+
+    private static double alturaDoChao(ServerLevel level, Entity e) {
+        return level.getHeight(Heightmap.Types.MOTION_BLOCKING, e.getBlockX(), e.getBlockZ());
+    }
+
+    /** Chão de grama (com terra embaixo) em todo o palco, em y = -1. */
+    private static void chaoDeGrama(GameTestHelper h) {
+        for (int x = 0; x <= 15; x++) {
+            for (int z = 0; z <= 15; z++) {
+                h.setBlock(new BlockPos(x, -2, z), Blocks.DIRT.defaultBlockState());
+                h.setBlock(new BlockPos(x, -1, z), Blocks.GRASS_BLOCK.defaultBlockState());
+            }
+        }
+    }
+
+    private static void plantaAlta(GameTestHelper h, BlockPos pos, Block planta) {
+        h.setBlock(pos, planta.defaultBlockState().setValue(DoublePlantBlock.HALF, DoubleBlockHalf.LOWER));
+        h.setBlock(pos.above(), planta.defaultBlockState().setValue(DoublePlantBlock.HALF, DoubleBlockHalf.UPPER));
+    }
+
+    private static void confereBloco(GameTestHelper h, int x, int y, int z, Block esperado, String mensagem) {
+        BlockState s = h.getBlockState(new BlockPos(x, y, z));
+        confere(s.is(esperado), mensagem + " (em " + x + "," + y + "," + z + " há " + s + ")");
     }
 
     /** Um jogador falso de verdade no servidor (entra na lista de jogadores, como alguém conectado). */
@@ -725,7 +1086,7 @@ public final class TestesOvni {
         };
         CommandSourceStack pilha = new CommandSourceStack(fonte, Vec3.ZERO, Vec2.ZERO, server.overworld(), 4,
                 "teste", Component.literal("teste"), server, null);
-        if (jogador != null) pilha = pilha.withEntity(jogador).withLevel(jogador.serverLevel());
+        if (jogador != null) pilha = pilha.withEntity(jogador).withPosition(jogador.position()).withLevel(jogador.serverLevel());
         server.getCommands().performPrefixedCommand(pilha, linha);
         return saida.toString();
     }

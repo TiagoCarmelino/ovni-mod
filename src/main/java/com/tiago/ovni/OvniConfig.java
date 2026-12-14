@@ -2,6 +2,8 @@ package com.tiago.ovni;
 
 import net.neoforged.neoforge.common.ModConfigSpec;
 
+import java.util.List;
+
 /**
  * Configurações do mod. Ficam em config/ovni-common.toml (comportamento) e
  * config/ovni-client.toml (efeitos visuais) e também podem ser
@@ -123,6 +125,39 @@ public final class OvniConfig {
     public static final ModConfigSpec.BooleanValue SUSTO = B
             .comment("Se uma sombra chegar perto demais sem você perceber, ela dá um susto (grito + cegueira rápida)")
             .define("sustoDaSombra", true);
+
+    static { B.pop(); }
+
+    // ---------------- Rastros: as "provas" de que o OVNI passou ----------------
+    static { B.comment("Provas de que o OVNI passou: animais abduzidos pelo feixe e marcas no chão.").push("rastros"); }
+
+    public static final ModConfigSpec.BooleanValue ABDUCAO = B
+            .comment("Animais de fazenda dentro do feixe flutuam, sobem pela luz e somem na nave.",
+                    "Nunca leva animais com nome, domesticados ou com dono, presos na corda, montados ou com sela.")
+            .define("abducao", true);
+
+    public static final ModConfigSpec.IntValue ABDUCAO_MAXIMO = B
+            .comment("Máximo de animais levados em cada feixe")
+            .defineInRange("abducaoMaximoPorFeixe", 3, 0, 10);
+
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> ABDUCAO_ANIMAIS = B
+            .comment("Lista branca de animais que podem ser levados. Só valem animais do Minecraft vanilla",
+                    "(\"cow\" ou \"minecraft:cow\"); nomes de outros mods são ignorados, mesmo se estiverem aqui.")
+            .defineListAllowEmpty("abducaoAnimais", List.of("cow", "sheep", "pig", "chicken", "horse"),
+                    () -> "cow", o -> o instanceof String s && !s.isBlank());
+
+    public static final ModConfigSpec.BooleanValue MARCAS = B
+            .comment("Quando a nave vai embora, fica uma marca queimada no chão onde o feixe bateu.",
+                    "Só mexe em grama, terra, flores e plantações, e nunca perto (8 blocos) de baús e camas.")
+            .define("marcasNoChao", true);
+
+    public static final ModConfigSpec.DoubleValue CHANCE_DESENHO = B
+            .comment("Chance (%) de a marca ter um desenho geométrico (anéis e linhas, estilo crop circle)")
+            .defineInRange("chanceDesenho", 30.0, 0.0, 100.0);
+
+    public static final ModConfigSpec.IntValue RAIO_MARCA = B
+            .comment("Raio da marca no chão, em blocos (5 = um círculo de ~11 blocos de diâmetro)")
+            .defineInRange("raioDaMarca", 5, 3, 10);
 
     static { B.pop(); }
 

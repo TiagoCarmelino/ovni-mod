@@ -9,7 +9,12 @@ Enquanto ele está lá, **as sombras ganham vida**:
 - **Figuras de sombra**: aparecem no escuro, atrás de você, e ficam encarando. Se você olha, elas se desfazem em fumaça. Se você **não** olha, elas vão chegando mais perto... e quando estão perto você ouve um coração batendo. Se uma chegar colada em você, ela te dá um susto.
 - **Feixe**. De vez em quando, o núcleo se acende e projeta uma coluna branco-azulada, da largura da abertura, até o terreno. Blocos de luz invisíveis iluminam a coluna e um círculo de 20 blocos de diâmetro no chão. A iluminação some quando o feixe termina.
 
-Nada disso causa dano nem destrói nada. É só clima de terror.
+Ele também deixa **provas** de que passou:
+
+- **Abdução**: com o feixe ligado, vacas, ovelhas, porcos, galinhas e cavalos sem dono que estão na luz flutuam devagar, girando, sobem pela coluna e somem ao chegar na nave, com um brilho e um som curto. No máximo 3 por feixe. Ele nunca leva animais com nome, domesticados ou com dono, presos na corda, montados ou com sela, nem bichos de outros mods.
+- **Marcas no chão**: quando ele vai embora, onde o feixe bateu fica um círculo de grama queimada (terra grossa, com um anel de podzol na borda), sem flores nem grama alta. Às vezes (30%) o círculo tem um desenho de anéis e linhas retas. Numa plantação nada queima: o desenho "deita" o trigo (vira broto de novo) e o anel fica só com a terra arada. A marca só mexe em grama, terra, flores e plantações, nunca em blocos colocados, e nada muda a até 8 blocos de baús e camas.
+
+Nada disso machuca você nem destrói construções. É só clima de terror.
 
 ## Como abrir e testar
 
@@ -36,6 +41,8 @@ Num mundo com cheats ligados:
 /ovni sortear        -> força o sorteio desta noite a cair (a nave vem num momento aleatório da noite)
 /ovni sortear agora  -> força o sorteio e a nave vem em até 1 s
 /ovni zerar          -> apaga a espera e o sorteio salvos no mundo
+/ovni marca          -> cria a marca do feixe no chão onde você está (com ou sem desenho, pela chance)
+/ovni marca desenho  -> a marca sempre com desenho (/ovni marca simples: sempre sem)
 ```
 
 `invocar`, `sombra`, `luzes` e `feixe` aceitam um jogador no final, por exemplo `/ovni invocar Tiago`. Só existe um OVNI por vez: `invocar` falha se já houver outro observando alguém.
@@ -46,7 +53,7 @@ Abra três terminais, nesta ordem: `.\gradlew.bat runServer` (espere o "Done"), 
 
 ## Testes automáticos
 
-`.\gradlew.bat runGameTestServer` roda 8 testes da raridade, da superfície, de um OVNI por vez e das sombras no grupo, num servidor sem janela (pasta `run-gametest/`). Não precisa aceitar o EULA. No fim do log aparece `All 8 required tests passed :)` ou a lista dos que falharam. Os testes ficam em `src/gametest/` e não entram no `.jar` do mod.
+`.\gradlew.bat runGameTestServer` roda 12 testes da raridade, da superfície, de um OVNI por vez, das sombras no grupo, da abdução e das marcas no chão, num servidor sem janela (pasta `run-gametest/`). Não precisa aceitar o EULA. No fim do log aparece `All 12 required tests passed :)` ou a lista dos que falharam. Os testes ficam em `src/gametest/` e não entram no `.jar` do mod.
 
 ## Colocar no seu modpack do CurseForge
 
@@ -77,6 +84,12 @@ Também dá pra mudar dentro do jogo: **Mods → OVNI → Config**.
 | `luzDoFeixe` | sim | Coloca blocos temporários de luz no chão e na coluna do feixe |
 | `apagarLuzes`, `escuridao`, `figurasDeSombra`, `sustoDaSombra` | sim | Liga e desliga cada efeito |
 | `luzesVoltamSozinhas` | não | Se as tochas apagadas reacendem sozinhas depois de alguns segundos |
+| `abducao` | sim | O feixe leva animais de fazenda (só os do Minecraft, da lista abaixo) |
+| `abducaoMaximoPorFeixe` | 3 | Máximo de animais levados em cada feixe |
+| `abducaoAnimais` | cow, sheep, pig, chicken, horse | Quais animais podem ser levados. Só vale o Minecraft vanilla: nomes de outros mods são ignorados |
+| `marcasNoChao` | sim | Deixa um círculo queimado onde o feixe bateu, quando a nave vai embora |
+| `chanceDesenho` | 30% | Chance de a marca ter um desenho geométrico |
+| `raioDaMarca` | 5 | Raio da marca em blocos (5 = círculo de ~11 blocos) |
 
 Ele só aparece sozinho no Overworld e à noite, para um jogador sorteado entre os que estão na superfície. Dentro de casa ou debaixo de árvore conta; caverna e mina, não. Se o sorteio da noite cair, ele vem num momento aleatório daquela noite; se ninguém estiver na superfície, tenta de novo a cada minuto. Todos os jogadores veem a nave, mas ela observa só o escolhido. As sombras podem aparecer para quem estiver a até 64 blocos dele, e a neblina e a vinheta chegam mais fracas para esses jogadores (`efeitosParaOGrupo` em `ovni-client.toml`, padrão 0,4). Os comandos funcionam sempre.
 
@@ -100,6 +113,7 @@ A nave usa sons próprios do mod (`ovni:ovni.*`). Por enquanto, cada um aponta p
 | `ovni.disparo_eco` | a nave dispara pro alto | conduíte desativando |
 | `ovni.brilho` | "ting" do brilhinho no céu | bloco de ametista (sino) |
 | `ovni.brilho_eco` | junto com o "ting" | bloco de ametista (ressonância) |
+| `ovni.abducao` | um animal começa a subir (grave) e some na nave (agudo) | sinalizador trocando de poder |
 
 O jogo toca a maioria deles bem grave (tom 0,5). A carga sobe o tom até 2,0, e o "ting" toca agudo (2,0). Esses tons são aplicados por cima de qualquer arquivo que você colocar.
 
@@ -136,6 +150,7 @@ src/main/java/com/tiago/ovni/
   OvniConfig.java         opções do arquivo de config
   entidade/
     OvniEntity.java       comportamento do OVNI (observar, fugir, efeitos)
+    Abducao.java          animais levados pelo feixe (lista branca e proteções)
     FormaOvni.java        medidas do casco, do feixe e interseção do olhar
     SombraEntity.java     comportamento da sombra (encarar, chegar perto, sumir)
     Visao.java            "o jogador está olhando?", sons e partículas de longe
@@ -143,6 +158,7 @@ src/main/java/com/tiago/ovni/
     EventosOvni.java      quando o OVNI aparece sozinho
     Sombras.java          onde as sombras aparecem
     Luzes.java            apagar tochas e lanternas e a luz do feixe
+    MarcasNoChao.java     o círculo queimado (ou o desenho) que fica onde o feixe bateu
     ComandoOvni.java      comando /ovni
   cliente/
     OvniModel.java        malha triangular com chanfros, placas, três luzes e núcleo

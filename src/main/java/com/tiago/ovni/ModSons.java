@@ -38,6 +38,8 @@ public final class ModSons {
     public static final DeferredHolder<SoundEvent, SoundEvent> BRILHO = registrar("ovni.brilho");
     /** Ressonância cristalina que acompanha o "ting". */
     public static final DeferredHolder<SoundEvent, SoundEvent> BRILHO_ECO = registrar("ovni.brilho_eco");
+    /** Abdução: o animal começa a subir (grave) e some na nave (agudo). */
+    public static final DeferredHolder<SoundEvent, SoundEvent> ABDUCAO = registrar("ovni.abducao");
 
     private ModSons() {}
 

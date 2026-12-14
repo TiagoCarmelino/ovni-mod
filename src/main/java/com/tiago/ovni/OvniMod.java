@@ -2,6 +2,7 @@ package com.tiago.ovni;
 
 import com.mojang.logging.LogUtils;
 import com.tiago.ovni.bloco.ModBlocos;
+import com.tiago.ovni.entidade.Abducao;
 import com.tiago.ovni.evento.ComandoOvni;
 import com.tiago.ovni.evento.EventosOvni;
 import com.tiago.ovni.evento.Luzes;
@@ -15,6 +16,7 @@ import net.neoforged.fml.config.ModConfig;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.slf4j.Logger;
@@ -50,6 +52,7 @@ public class OvniMod {
         // Eventos do jogo
         NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, EventosOvni::aCadaTick);
         NeoForge.EVENT_BUS.addListener(RegisterCommandsEvent.class, ComandoOvni::registrar);
+        NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, Abducao::aoEntrarNoMundo);
         NeoForge.EVENT_BUS.addListener(ServerStoppingEvent.class, e -> Luzes.restaurarTudo(e.getServer()));
     }
 

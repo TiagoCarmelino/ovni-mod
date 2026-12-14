@@ -8,6 +8,7 @@ import com.tiago.ovni.entidade.SombraEntity;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -29,6 +30,7 @@ import java.util.UUID;
  *   /ovni status             - dia do mundo, sorteio e chance da noite, espera, OVNI ativo
  *   /ovni sortear [agora]    - força o sorteio desta noite a cair (com "agora", aparece em até 1 s)
  *   /ovni zerar              - apaga a espera e o sorteio salvos no mundo
+ *   /ovni marca [desenho|simples] - cria a marca do feixe no chão, na sua posição
  */
 public final class ComandoOvni {
     private ComandoOvni() {}
@@ -58,6 +60,10 @@ public final class ComandoOvni {
                         .then(Commands.literal("agora").executes(c -> sortear(c.getSource(), true))))
                 .then(Commands.literal("zerar").executes(c -> zerar(c.getSource())))
                 .then(Commands.literal("embora").executes(c -> embora(c.getSource())))
+                .then(Commands.literal("marca")
+                        .executes(c -> marca(c.getSource(), null))
+                        .then(Commands.literal("desenho").executes(c -> marca(c.getSource(), true)))
+                        .then(Commands.literal("simples").executes(c -> marca(c.getSource(), false))))
                 .then(Commands.literal("sumir").executes(c -> sumir(c.getSource()))));
     }
 
@@ -211,6 +217,22 @@ public final class ComandoOvni {
         final int total = n;
         fonte.sendSuccess(() -> Component.literal(total + " OVNI(s) foram embora."), true);
         return total;
+    }
+
+    /**
+     * Cria a marca do feixe no chão, centrada na posição de quem rodou o comando. Sem argumento,
+     * o desenho sai com a chance do config. Vale mesmo com {@code marcasNoChao} desligado (é para testar).
+     */
+    private static int marca(CommandSourceStack fonte, Boolean desenho) {
+        ServerLevel level = fonte.getLevel();
+        BlockPos centro = BlockPos.containing(fonte.getPosition());
+        boolean comDesenho = desenho != null ? desenho : MarcasNoChao.sortearDesenho(level.getRandom());
+        MarcasNoChao.Resultado r = MarcasNoChao.criar(level, centro, OvniConfig.RAIO_MARCA.get(), comDesenho);
+        String texto = "Marca " + (r.desenho() ? "com desenho" : "simples") + " em " + centro.getX() + " " + centro.getZ()
+                + ": " + r.mudados() + " bloco(s) mudado(s)"
+                + (r.protegidas() > 0 ? ", " + r.protegidas() + " coluna(s) protegida(s) por baú ou cama" : "") + ".";
+        fonte.sendSuccess(() -> Component.literal(texto), true);
+        return r.mudados();
     }
 
     private static int sumir(CommandSourceStack fonte) throws CommandSyntaxException {
