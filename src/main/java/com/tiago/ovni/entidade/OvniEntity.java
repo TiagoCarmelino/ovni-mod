@@ -60,7 +60,7 @@ public class OvniEntity extends Mob {
     public static final int DURACAO_CARGA = 30;
     /**
      * Raio do "grupo": quem estiver até aqui do jogador observado também recebe sombras (em revezamento)
-     * e uma versão mais fraca da neblina e da vinheta.
+     * e uma versão mais fraca da neblina.
      */
     public static final double RAIO_GRUPO = 64.0;
     /** Distância percorrida no disparo até sumir no céu, em blocos. */
@@ -75,7 +75,7 @@ public class OvniEntity extends Mob {
 
     /**
      * Sincronizados com o cliente: quem está sendo observado e se ainda está observando.
-     * O cliente usa isso para a neblina e a vinheta (sem precisar de pacote de rede próprio).
+     * O cliente usa isso para a neblina (sem precisar de pacote de rede próprio).
      */
     private static final EntityDataAccessor<Optional<UUID>> DATA_ALVO =
             SynchedEntityData.defineId(OvniEntity.class, EntityDataSerializers.OPTIONAL_UUID);

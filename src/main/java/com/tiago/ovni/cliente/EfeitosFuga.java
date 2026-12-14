@@ -1,6 +1,5 @@
 package com.tiago.ovni.cliente;
 
-import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
@@ -114,13 +113,13 @@ public final class EfeitosFuga {
     }
 
     static void registrarCamada(RegisterGuiLayersEvent event) {
-        // Acima da vinheta do mod, abaixo da mira.
+        // Abaixo da mira.
         event.registerBelow(VanillaGuiLayers.CROSSHAIR, CAMADA, EfeitosFuga::desenhar);
     }
 
     private static void desenhar(GuiGraphics g, DeltaTracker delta) {
         Minecraft mc = Minecraft.getInstance();
-        if (!temMatrizes || mc.level == null || !OvniConfig.CAMADAS_DE_TELA.get()) return;
+        if (!temMatrizes || mc.level == null) return;
         float parcial = delta.getGameTimeDeltaPartialTick(false);
         List<OvniEntity> carregando = new ArrayList<>();
         List<OvniEntity> naves = new ArrayList<>();
@@ -141,7 +140,8 @@ public final class EfeitosFuga {
         RenderSystem.depthMask(false);
         RenderSystem.disableCull();
         RenderSystem.enableBlend();
-        RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
+        // Aditiva: só soma luz, nunca escurece a tela (conferido pelos GameTests em CamadasTela).
+        RenderSystem.blendFunc(CamadasTela.MISTURA_FONTE, CamadasTela.MISTURA_DESTINO);
 
         desenharLuzesNave(mc, naves, tela, largura, altura, parcial);
         desenharRastros(mc, tela, largura, altura, agora, parcial);

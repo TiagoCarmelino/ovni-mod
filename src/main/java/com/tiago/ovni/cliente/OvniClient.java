@@ -33,15 +33,13 @@ public class OvniClient {
             e.registerEntityRenderer(ModEntidades.SOMBRA.get(), SombraRenderer::new);
         });
 
-        // Efeitos de tela (neblina, vinheta, pulso e tremor)
-        modBus.addListener(RegisterGuiLayersEvent.class, EfeitosCliente::registrarCamada);
+        // Efeitos do cliente (neblina e tremor da câmera)
         NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, EfeitosCliente::tick);
         NeoForge.EVENT_BUS.addListener(ViewportEvent.RenderFog.class, EfeitosCliente::neblina);
         NeoForge.EVENT_BUS.addListener(ViewportEvent.ComputeFogColor.class, EfeitosCliente::corDaNeblina);
         NeoForge.EVENT_BUS.addListener(ViewportEvent.ComputeCameraAngles.class, EfeitosCliente::tremorCamera);
-        // Vinheta do vanilla (a "tela preta com um oval"): some com a nave por perto
-        NeoForge.EVENT_BUS.addListener(RenderGuiLayerEvent.Pre.class, EfeitosCliente::antesDaCamada);
-        NeoForge.EVENT_BUS.addListener(RenderGuiLayerEvent.Post.class, EfeitosCliente::depoisDaCamada);
+        // Vinheta do vanilla (a "tela preta com um oval"): sempre desligada, com ou sem OVNI
+        NeoForge.EVENT_BUS.addListener(RenderGuiLayerEvent.Pre.class, EfeitosCliente::semVinhetaDoVanilla);
 
         // Rastro do disparo e brilhinho onde a nave some (camada da GUI, imune aos shaders)
         modBus.addListener(RegisterGuiLayersEvent.class, EfeitosFuga::registrarCamada);

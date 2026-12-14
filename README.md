@@ -4,7 +4,7 @@ Um disco gigante de 200 blocos de diâmetro desce das nuvens à noite. O casco �
 Se você encarar por alguns segundos, entrar embaixo do disco ou chegar a menos de 20 blocos do casco (qualquer jogador, em qualquer direção), ele carrega por um instante (os propulsores e o núcleo ficam mais fortes, o zumbido sobe e o casco inclina), dispara pro alto em diagonal deixando um rastro de luz e some no céu com um brilhinho de quatro pontas e um "ting" cristalino.
 Enquanto ele está lá, **as sombras ganham vida**:
 
-- **Escuridão**: pulsos do efeito Escuridão, só com a nave longe (a mais de 130 blocos). Com ela perto ou em cima, nada escurece a tela além de um leve escuro uniforme.
+- **Escuridão**: pulsos do efeito Escuridão, só com a nave longe (a mais de 130 blocos). Com ela perto ou em cima, nada escurece a tela. O mod não desenha nenhuma vinheta nem nenhum escurecimento na tela, e a vinheta do próprio Minecraft (as bordas escuras dos gráficos "Fancy" em lugares escuros) fica sempre desligada com o mod instalado.
 - **Luzes que apagam**: tochas e lanternas em volta se apagam e ficam no lugar, só que apagadas, soltando fumaça. Para reacender, clique com o botão direito usando um isqueiro ou uma tocha. Quebrar uma tocha apagada devolve a tocha normal.
 - **Figuras de sombra**: aparecem no escuro, atrás de você, e ficam encarando. Se você olha, elas se desfazem em fumaça. Se você **não** olha, elas vão chegando mais perto... e quando estão perto você ouve um coração batendo. Se uma chegar colada em você, ela te dá um susto.
 - **Feixe**. De vez em quando, o núcleo se acende e projeta uma coluna branco-azulada, da largura da abertura, até o terreno. Blocos de luz invisíveis iluminam a coluna e um círculo de ~49 blocos de diâmetro no chão. A iluminação some quando o feixe termina.
@@ -92,7 +92,7 @@ Também dá pra mudar dentro do jogo: **Mods → OVNI → Config**.
 | `chanceDesenho` | 30% | Chance de a marca ter um desenho geométrico |
 | `raioDaMarca` | 12 | Raio da marca em blocos (12 = círculo de ~25 blocos) |
 
-Ele só aparece sozinho no Overworld e à noite, para um jogador sorteado entre os que estão na superfície. Dentro de casa ou debaixo de árvore conta; caverna e mina, não. Se o sorteio da noite cair, ele vem num momento aleatório daquela noite; se ninguém estiver na superfície, tenta de novo a cada minuto. Todos os jogadores veem a nave, mas ela observa só o escolhido. As sombras podem aparecer para quem estiver a até 64 blocos dele, e a neblina e a vinheta chegam mais fracas para esses jogadores (`efeitosParaOGrupo` em `ovni-client.toml`, padrão 0,4). Os comandos funcionam sempre.
+Ele só aparece sozinho no Overworld e à noite, para um jogador sorteado entre os que estão na superfície. Dentro de casa ou debaixo de árvore conta; caverna e mina, não. Se o sorteio da noite cair, ele vem num momento aleatório daquela noite; se ninguém estiver na superfície, tenta de novo a cada minuto. Todos os jogadores veem a nave, mas ela observa só o escolhido. As sombras podem aparecer para quem estiver a até 64 blocos dele, e a neblina e o tremor da chegada chegam mais fracos para esses jogadores (`efeitosParaOGrupo` em `ovni-client.toml`, padrão 0,4). Os comandos funcionam sempre.
 
 No arquivo `config/ovni-client.toml`, a opção `feixeCompativelComShaders` (`AUTOMATICO`, `LIGADO` ou `DESLIGADO`) ajusta o feixe para shaders do Iris. No automático, ela liga sozinha quando um shader pack está ativo.
 

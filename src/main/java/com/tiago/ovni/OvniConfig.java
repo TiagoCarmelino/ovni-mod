@@ -173,14 +173,6 @@ public final class OvniConfig {
             .comment("A neblina fica mais fechada e arroxeada quando o OVNI está te observando")
             .define("neblina", true);
 
-    public static final ModConfigSpec.BooleanValue VINHETA = C
-            .comment("Bordas da tela escurecem quando o OVNI está te observando")
-            .define("vinheta", true);
-
-    public static final ModConfigSpec.BooleanValue PULSO_SOMBRA = C
-            .comment("A tela pulsa (no ritmo do coração) e treme de leve quando uma sombra está perto")
-            .define("pulsoDaSombra", true);
-
     public static final ModConfigSpec.BooleanValue TREMOR_CAMERA = C
             .comment("A câmera treme um pouquinho quando uma sombra está perto")
             .define("tremorDaCamera", true);
@@ -189,12 +181,8 @@ public final class OvniConfig {
             .comment("A câmera treme de leve enquanto a nave desce das nuvens")
             .define("tremorNaChegada", true);
 
-    public static final ModConfigSpec.BooleanValue ESCURO_EMBAIXO = C
-            .comment("Céu e neblina ficam mais escuros quanto mais perto (embaixo) da nave você está")
-            .define("escuroEmbaixo", true);
-
     public static final ModConfigSpec.DoubleValue FORCA_GRUPO = C
-            .comment("Força da neblina e da vinheta para quem NÃO é o observado mas está a até 64 blocos dele",
+            .comment("Força da neblina e do tremor da chegada para quem NÃO é o observado mas está a até 64 blocos dele",
                     "(1 = igual à do observado, 0 = nada)")
             .defineInRange("efeitosParaOGrupo", 0.4, 0.0, 1.0);
 
@@ -209,7 +197,7 @@ public final class OvniConfig {
     // Para descobrir qual efeito causa um problema visual: desligue um de cada vez.
     // O arquivo é relido com o jogo aberto, então dá para testar sem reiniciar.
     static { C.comment("Depuração: liga e desliga cada efeito separado, para achar a causa de um problema visual.",
-            "Também valem as opções de cima (neblina, vinheta, escuroEmbaixo) e, em ovni-common.toml,",
+            "Também valem as opções de cima (neblina, tremores) e, em ovni-common.toml,",
             "escuridao, apagarLuzes e luzDoFeixe.").push("depuracao"); }
 
     public static final ModConfigSpec.BooleanValue SOMBRA_COM_SHADER = C
@@ -225,19 +213,6 @@ public final class OvniConfig {
     public static final ModConfigSpec.BooleanValue LUZES_NA_TELA = C
             .comment("Com shader, os propulsores e o núcleo também são desenhados como pontinhos na tela")
             .define("luzesNaTela", true);
-
-    public static final ModConfigSpec.BooleanValue CAMADAS_DE_TELA = C
-            .comment("Todas as camadas de tela do mod de uma vez: vinheta roxa, escuro embaixo da nave, pulso das sombras,",
-                    "halos da carga, rastro, brilhinho da ida embora e luzes na tela. Desligue para conferir se algo",
-                    "desenhado por cima do jogo vem do mod (a neblina, a câmera e a nave em si continuam).")
-            .define("camadasDeTela", true);
-
-    public static final ModConfigSpec.BooleanValue ESCONDER_VINHETA_VANILLA = C
-            .comment("Com uma nave a até 256 blocos, a vinheta do próprio Minecraft some aos poucos. Ela só existe com",
-                    "gráficos Fancy, fica mais forte no escuro (de noite deixa os cantos ~84% mais escuros) e é uma",
-                    "textura de 256x256 esticada: na tela vira um oval limpo no meio, com a borda em degraus.",
-                    "Desligue para ver a vinheta do vanilla como ela é.")
-            .define("esconderVinhetaDoVanilla", true);
 
     public static final ModConfigSpec.BooleanValue NEBLINA_DISTANCIA = C
             .comment("A neblina do jogo fecha enquanto o OVNI observa (o Bliss ignora a neblina do jogo)")
