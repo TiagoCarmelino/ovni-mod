@@ -24,6 +24,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.material.FogType;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
+import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 
@@ -54,6 +55,13 @@ public final class EfeitosCliente {
     private static float embaixo, embaixoAntes;
     /** Distância até o OVNI que está observando (para a neblina não esconder ele). */
     private static float distanciaOvni = 64.0F;
+    /** 1 com uma nave a até {@link #DISTANCIA_SEM_VINHETA_VANILLA} blocos (qualquer jogador): a vinheta do vanilla some. */
+    private static float presenca, presencaAntes;
+    private static final double DISTANCIA_SEM_VINHETA_VANILLA = 256.0;
+    /** Força da vinheta do vanilla guardada antes da camada dela, para devolver depois (-1 = nada guardado). */
+    private static float vinhetaVanillaGuardada = -1.0F;
+    /** Valores da vinheta do vanilla no último quadro, para o log: força original e a usada. */
+    private static float vinhetaVanillaOriginal, vinhetaVanillaUsada;
 
     /** Últimos valores de neblina e cor que o mod aplicou, só para o log de depuração. */
     private static final float[] NEBLINA_ANTES = new float[2];
@@ -81,11 +89,12 @@ public final class EfeitosCliente {
         feixeAntes = feixe;
         chegadaAntes = chegada;
         embaixoAntes = embaixo;
+        presencaAntes = presenca;
 
         LocalPlayer jogador = mc.player;
         if (mc.level == null || jogador == null) {
             observado = observadoAntes = sombra = sombraAntes = feixe = feixeAntes = 0.0F;
-            chegada = chegadaAntes = embaixo = embaixoAntes = 0.0F;
+            chegada = chegadaAntes = embaixo = embaixoAntes = presenca = presencaAntes = 0.0F;
             return;
         }
         if (mc.isPaused()) return;
@@ -95,7 +104,12 @@ public final class EfeitosCliente {
         float alvoFeixe = 0.0F;
         float alvoChegada = 0.0F;
         float alvoEmbaixo = 0.0F;
+        float alvoPresenca = 0.0F;
         for (Entity e : mc.level.entitiesForRendering()) {
+            if (e instanceof OvniEntity ovni && ovni.isAlive()
+                    && jogador.distanceToSqr(ovni) < DISTANCIA_SEM_VINHETA_VANILLA * DISTANCIA_SEM_VINHETA_VANILLA) {
+                alvoPresenca = 1.0F;
+            }
             if (e instanceof OvniEntity ovni && ovni.isAlive()) {
                 // Força total para o observado; mais fraca para quem está a até 64 blocos dele
                 float peso = pesoDoGrupo(mc, jogador, ovni);
@@ -127,6 +141,8 @@ public final class EfeitosCliente {
         chegada = aproximar(chegada, alvoChegada, 0.05F, 0.035F);
         // O escuro acompanha a nave chegando perto, devagar (~2,5 s de 0 a 1)
         embaixo = aproximar(embaixo, alvoEmbaixo, 0.02F, 0.02F);
+        // A vinheta do vanilla some em ~1,5 s quando a nave chega e volta em ~3 s depois que ela vai embora
+        presenca = aproximar(presenca, alvoPresenca, 1.0F / 30.0F, 1.0F / 60.0F);
     }
 
     /**
@@ -312,6 +328,13 @@ public final class EfeitosCliente {
         OvniMod.LOGGER.info("[OVNI depuração] camadas do mod: escuro embaixo {}% (uniforme), vinheta roxa {}% e pulso das sombras {}% "
                         + "nos cantos -> escurece o centro {}% e os cantos {}%",
                 pct(c.embaixo()), pct(c.vinheta()), pct(c.pulso()), pct(c.escurecimento(0.0F)), pct(c.escurecimento(1.0F)));
+        OvniMod.LOGGER.info("[OVNI depuração] vinheta do vanilla (gráficos {}): força {} -> {} (presença da nave {}) -> escurece os cantos "
+                        + "{}% e o meio dos lados {}%; camadasDeTela {}, esconderVinhetaDoVanilla {}",
+                Minecraft.useFancyGraphics() ? "Fancy, desenhada" : "rápidos, NÃO desenhada",
+                String.format("%.2f", vinhetaVanillaOriginal), String.format("%.2f", vinhetaVanillaUsada),
+                String.format("%.2f", presenca), pct(CamadasTela.escurecimentoVanillaNosCantos(vinhetaVanillaUsada)),
+                pct(vinhetaVanillaUsada * 167.0F / 255.0F), OvniConfig.CAMADAS_DE_TELA.get(),
+                OvniConfig.ESCONDER_VINHETA_VANILLA.get());
         OvniMod.LOGGER.info("[OVNI depuração] efeitos do vanilla: Escuridão {} (fator {}; com o Bliss deixa preto o que está a mais "
                         + "de ~14 blocos, sem shader a neblina fecha em ~15), Cegueira {}; neblina da nave: {}",
                 jogador.hasEffect(MobEffects.DARKNESS) ? "ATIVA" : "não",
@@ -379,9 +402,37 @@ public final class EfeitosCliente {
         event.registerAbove(VanillaGuiLayers.CAMERA_OVERLAYS, CAMADA, EfeitosCliente::desenhar);
     }
 
+    /**
+     * Antes da camada do vanilla com a vinheta ({@code CAMERA_OVERLAYS}): enfraquece a vinheta do vanilla
+     * com a nave por perto. O valor é devolvido logo depois ({@link #depoisDaCamada}), então a suavização
+     * do vanilla ({@code updateVignetteBrightness}, a cada tick) continua igual.
+     */
+    static void antesDaCamada(RenderGuiLayerEvent.Pre event) {
+        if (!event.getName().equals(VanillaGuiLayers.CAMERA_OVERLAYS)) return;
+        Minecraft mc = Minecraft.getInstance();
+        float original = mc.gui.vignetteBrightness;
+        float p = OvniConfig.ESCONDER_VINHETA_VANILLA.get()
+                ? Mth.lerp(event.getPartialTick().getGameTimeDeltaPartialTick(false), presencaAntes, presenca) : 0.0F;
+        vinhetaVanillaOriginal = original;
+        vinhetaVanillaUsada = CamadasTela.vinhetaDoVanilla(original, p);
+        if (p <= 0.001F) return;
+        vinhetaVanillaGuardada = original;
+        mc.gui.vignetteBrightness = vinhetaVanillaUsada;
+    }
+
+    static void depoisDaCamada(RenderGuiLayerEvent.Post event) {
+        if (!event.getName().equals(VanillaGuiLayers.CAMERA_OVERLAYS) || vinhetaVanillaGuardada < 0.0F) return;
+        Minecraft.getInstance().gui.vignetteBrightness = vinhetaVanillaGuardada;
+        vinhetaVanillaGuardada = -1.0F;
+    }
+
     private static void desenhar(GuiGraphics g, DeltaTracker delta) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) return;
+        if (!OvniConfig.CAMADAS_DE_TELA.get()) {
+            ultimasCamadas = new CamadasTela.Alfas(0.0F, 0.0F, 0.0F);
+            return;
+        }
         float pt = delta.getGameTimeDeltaPartialTick(false);
 
         float obs = OvniConfig.VINHETA.get() ? observado(pt) : 0.0F;

@@ -226,6 +226,19 @@ public final class OvniConfig {
             .comment("Com shader, os propulsores e o núcleo também são desenhados como pontinhos na tela")
             .define("luzesNaTela", true);
 
+    public static final ModConfigSpec.BooleanValue CAMADAS_DE_TELA = C
+            .comment("Todas as camadas de tela do mod de uma vez: vinheta roxa, escuro embaixo da nave, pulso das sombras,",
+                    "halos da carga, rastro, brilhinho da ida embora e luzes na tela. Desligue para conferir se algo",
+                    "desenhado por cima do jogo vem do mod (a neblina, a câmera e a nave em si continuam).")
+            .define("camadasDeTela", true);
+
+    public static final ModConfigSpec.BooleanValue ESCONDER_VINHETA_VANILLA = C
+            .comment("Com uma nave a até 256 blocos, a vinheta do próprio Minecraft some aos poucos. Ela só existe com",
+                    "gráficos Fancy, fica mais forte no escuro (de noite deixa os cantos ~84% mais escuros) e é uma",
+                    "textura de 256x256 esticada: na tela vira um oval limpo no meio, com a borda em degraus.",
+                    "Desligue para ver a vinheta do vanilla como ela é.")
+            .define("esconderVinhetaDoVanilla", true);
+
     public static final ModConfigSpec.BooleanValue NEBLINA_DISTANCIA = C
             .comment("A neblina do jogo fecha enquanto o OVNI observa (o Bliss ignora a neblina do jogo)")
             .define("neblinaDistancia", true);

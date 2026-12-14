@@ -24,6 +24,16 @@ public final class CamadasTela {
     /** Embaixo da nave, o pulso das sombras fica com no máximo esta parte do que caberia no teto. */
     public static final float PULSO_EMBAIXO = 0.4F;
 
+    /**
+     * Valor mais alto da textura da vinheta do vanilla ({@code minecraft:textures/misc/vignette.png}, 256 x 256,
+     * cinza, sem filtro suave): 233/255 nos cantos, 167/255 no meio dos lados, 0 num oval no centro.
+     * O vanilla multiplica a tela por {@code 1 - textura × vignetteBrightness}, e {@code vignetteBrightness}
+     * vai a ~0,92 num lugar escuro (de noite, ao ar livre). Isso deixa os cantos ~84% mais escuros e sobra um
+     * oval limpo no meio, com a borda em degraus de ~7 pixels (cada pixel da textura esticado na tela).
+     * Era essa a "tela preta com um oval" do 14/12/2026, e não uma camada do mod.
+     */
+    public static final float VINHETA_VANILLA_CANTO = 233.0F / 255.0F;
+
     /** Alfas das três camadas: {@code embaixo} cobre a tela inteira; {@code pulso} e {@code vinheta} valem nos cantos. */
     public record Alfas(float embaixo, float pulso, float vinheta) {
         /** Escurecimento de um ponto em que a textura da vinheta tem alfa {@code a} (0 no centro, 1 nos cantos). */
@@ -54,6 +64,19 @@ public final class CamadasTela {
         float desejada = limitar(observado) * VINHETA_MAXIMA * (1.0F - 0.6F * limitar(sombra)) * (1.0F - emb);
         float vinheta = Math.min(desejada, restoDoTeto((1.0F - alfaEmbaixo) * (1.0F - pulso)));
         return new Alfas(alfaEmbaixo, pulso, Math.max(0.0F, vinheta));
+    }
+
+    /**
+     * Força da vinheta do vanilla ({@code Gui.vignetteBrightness}) com uma nave por perto: some na mesma
+     * proporção em que a nave chega ({@code presenca} 1 = nada da vinheta do vanilla). Sem nave, fica igual.
+     */
+    public static float vinhetaDoVanilla(float brilhoVanilla, float presenca) {
+        return limitar(brilhoVanilla) * (1.0F - limitar(presenca));
+    }
+
+    /** Quanto a vinheta do vanilla escurece os cantos da tela com essa força (0 a ~0,91). */
+    public static float escurecimentoVanillaNosCantos(float brilhoVanilla) {
+        return limitar(brilhoVanilla) * VINHETA_VANILLA_CANTO;
     }
 
     /** O que ainda cabe no teto depois das camadas que deixam {@code livre} da tela sem escurecer. */

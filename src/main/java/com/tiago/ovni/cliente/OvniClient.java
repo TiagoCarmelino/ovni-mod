@@ -11,6 +11,7 @@ import net.neoforged.fml.config.ModConfig;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
+import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
 import net.neoforged.neoforge.client.gui.ConfigurationScreen;
@@ -38,6 +39,9 @@ public class OvniClient {
         NeoForge.EVENT_BUS.addListener(ViewportEvent.RenderFog.class, EfeitosCliente::neblina);
         NeoForge.EVENT_BUS.addListener(ViewportEvent.ComputeFogColor.class, EfeitosCliente::corDaNeblina);
         NeoForge.EVENT_BUS.addListener(ViewportEvent.ComputeCameraAngles.class, EfeitosCliente::tremorCamera);
+        // Vinheta do vanilla (a "tela preta com um oval"): some com a nave por perto
+        NeoForge.EVENT_BUS.addListener(RenderGuiLayerEvent.Pre.class, EfeitosCliente::antesDaCamada);
+        NeoForge.EVENT_BUS.addListener(RenderGuiLayerEvent.Post.class, EfeitosCliente::depoisDaCamada);
 
         // Rastro do disparo e brilhinho onde a nave some (camada da GUI, imune aos shaders)
         modBus.addListener(RegisterGuiLayersEvent.class, EfeitosFuga::registrarCamada);

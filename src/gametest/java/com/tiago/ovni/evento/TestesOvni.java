@@ -1058,7 +1058,52 @@ public final class TestesOvni {
         confere(piorCentroEmbaixo <= CamadasTela.ESCURO_EMBAIXO + 0.005F, "embaixo da nave o centro escurece " + piorCentroEmbaixo);
         confere(piorBordaEmbaixo <= 0.20F, "embaixo da nave as bordas escurecem " + piorBordaEmbaixo + " (máximo 20%, com o pulso)");
         confere(deLonge.vinheta() > 0.25F, "de longe a vinheta devia continuar (" + deLonge + ")");
+
+        // A vinheta do vanilla (a "tela preta com um oval"): com a nave por perto ela some; sem nave, fica igual.
+        for (int i = 0; i <= 20; i++) {
+            float forca = i / 20.0F;
+            confere(CamadasTela.vinhetaDoVanilla(forca, 1.0F) == 0.0F,
+                    "com a nave por perto, a vinheta do vanilla continua com força " + CamadasTela.vinhetaDoVanilla(forca, 1.0F));
+            confere(Math.abs(CamadasTela.vinhetaDoVanilla(forca, 0.0F) - forca) < 1.0E-6F,
+                    "sem nave, a vinheta do vanilla mudou de " + forca + " para " + CamadasTela.vinhetaDoVanilla(forca, 0.0F));
+            for (int j = 0; j < 20; j++) {
+                confere(CamadasTela.vinhetaDoVanilla(forca, (j + 1) / 20.0F) <= CamadasTela.vinhetaDoVanilla(forca, j / 20.0F),
+                        "a vinheta do vanilla aumenta enquanto a nave chega");
+            }
+        }
+        // Com a força de uma noite ao ar livre (~0,92), ela deixaria os cantos muito escuros; com a nave, nada.
+        confere(CamadasTela.escurecimentoVanillaNosCantos(0.92F) > 0.8F,
+                "a conta da vinheta do vanilla nos cantos mudou: " + CamadasTela.escurecimentoVanillaNosCantos(0.92F));
+        confere(CamadasTela.escurecimentoVanillaNosCantos(CamadasTela.vinhetaDoVanilla(0.92F, 1.0F)) == 0.0F,
+                "com a nave por perto, a vinheta do vanilla ainda escurece os cantos");
+        conferirTexturaDaVinhetaDoVanilla();
         terminar(h);
+    }
+
+    /**
+     * Confere o valor dos cantos usado nas contas ({@link CamadasTela#VINHETA_VANILLA_CANTO}) com a textura do
+     * vanilla, se ela estiver no classpath do servidor de teste (no ambiente de desenvolvimento costuma estar).
+     */
+    private static void conferirTexturaDaVinhetaDoVanilla() {
+        try (InputStream in = CamadasTela.class.getResourceAsStream("/assets/minecraft/textures/misc/vignette.png")) {
+            if (in == null) {
+                OvniMod.LOGGER.info("[OVNI teste] a textura da vinheta do vanilla não está no classpath; conferência pulada");
+                return;
+            }
+            BufferedImage img = ImageIO.read(in);
+            int maior = 0;
+            for (int y = 0; y < img.getHeight(); y++) {
+                for (int x = 0; x < img.getWidth(); x++) maior = Math.max(maior, img.getRGB(x, y) >> 16 & 0xFF);
+            }
+            int centro = img.getRGB(img.getWidth() / 2, img.getHeight() / 2) >> 16 & 0xFF;
+            OvniMod.LOGGER.info("[OVNI teste] vinheta do vanilla: {} x {}, maior valor {}, centro {}",
+                    img.getWidth(), img.getHeight(), maior, centro);
+            confere(Math.abs(maior / 255.0F - CamadasTela.VINHETA_VANILLA_CANTO) < 0.01F,
+                    "a vinheta do vanilla tem maior valor " + maior + ", e as contas usam " + CamadasTela.VINHETA_VANILLA_CANTO * 255);
+            confere(centro == 0, "a vinheta do vanilla escurece o centro (" + centro + ")");
+        } catch (IOException e) {
+            throw new GameTestAssertException("não deu para ler a vinheta do vanilla: " + e);
+        }
     }
 
     // =====================================================================

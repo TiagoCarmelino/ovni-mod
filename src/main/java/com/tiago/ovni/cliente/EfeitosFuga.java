@@ -120,7 +120,7 @@ public final class EfeitosFuga {
 
     private static void desenhar(GuiGraphics g, DeltaTracker delta) {
         Minecraft mc = Minecraft.getInstance();
-        if (!temMatrizes || mc.level == null) return;
+        if (!temMatrizes || mc.level == null || !OvniConfig.CAMADAS_DE_TELA.get()) return;
         float parcial = delta.getGameTimeDeltaPartialTick(false);
         List<OvniEntity> carregando = new ArrayList<>();
         List<OvniEntity> naves = new ArrayList<>();
