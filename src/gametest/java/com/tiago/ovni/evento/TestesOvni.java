@@ -2,6 +2,7 @@ package com.tiago.ovni.evento;
 
 import com.mojang.authlib.GameProfile;
 import com.tiago.ovni.ModEntidades;
+import com.tiago.ovni.cliente.CamadasTela;
 import com.tiago.ovni.OvniConfig;
 import com.tiago.ovni.OvniMod;
 import com.tiago.ovni.entidade.Abducao;
@@ -58,6 +59,9 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -69,6 +73,7 @@ import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.stream.Collectors;
 import java.util.regex.Pattern;
+import javax.imageio.ImageIO;
 
 /**
  * Testes automáticos da raridade, da superfície, da regra de um OVNI por vez, da abdução, das marcas no chão,
@@ -997,6 +1002,150 @@ public final class TestesOvni {
             confere(vaca.isAlive() && !vaca.isRemoved(), "a vaca solta morreu");
             terminar(h);
         });
+    }
+
+    // =====================================================================
+    // 16. Camadas de tela: embaixo da nave, nada escurece o centro nem deixa a tela preta
+    // =====================================================================
+
+    @GameTest(template = PALCO, skyAccess = true, batch = "ovni_16_camadas_tela", timeoutTicks = 100)
+    public static void camadasDeTelaNuncaDeixamATelaPreta(GameTestHelper h) {
+        preparar(h, MEIA_NOITE);
+        // A textura da vinheta: 512 x 512, alfa 0 no meio, sem degrau entre pixels vizinhos e com filtro suave.
+        int[][] alfa = lerAlfaDaVinheta();
+        int lado = alfa.length;
+        confere(lado == 512 && alfa[0].length == 512, "a vinheta devia ter 512 x 512, tem " + lado + " x " + alfa[0].length);
+        confere(alfa[lado / 2][lado / 2] == 0, "a vinheta escurece o centro da tela (alfa " + alfa[lado / 2][lado / 2] + ")");
+        int maiorDegrau = 0;
+        for (int y = 0; y < lado; y++) {
+            for (int x = 0; x < lado; x++) {
+                if (x + 1 < lado) maiorDegrau = Math.max(maiorDegrau, Math.abs(alfa[y][x] - alfa[y][x + 1]));
+                if (y + 1 < lado) maiorDegrau = Math.max(maiorDegrau, Math.abs(alfa[y][x] - alfa[y + 1][x]));
+            }
+        }
+        confere(maiorDegrau <= 4, "a vinheta tem um degrau de " + maiorDegrau + " no alfa entre pixels vizinhos (borda serrilhada)");
+        String mcmeta = lerTexto("/assets/ovni/textures/gui/vinheta.png.mcmeta");
+        confere(mcmeta.replace(" ", "").contains("\"blur\":true"), "a vinheta está sem filtro suave (blur) no .mcmeta");
+
+        // As contas, em todas as combinações: nunca mais que 35% em ponto nenhum. Embaixo da nave, sem vinheta,
+        // e o centro só com o escuro uniforme de 8%.
+        float piorGeral = 0.0F;
+        float piorCentroEmbaixo = 0.0F;
+        float piorBordaEmbaixo = 0.0F;
+        for (int i = 0; i <= 10; i++) {
+            for (int j = 0; j <= 10; j++) {
+                for (int k = 0; k <= 10; k++) {
+                    for (int l = 0; l <= 10; l++) {
+                        float obs = i / 10.0F, emb = j / 10.0F, som = k / 10.0F, batida = l / 10.0F;
+                        CamadasTela.Alfas c = CamadasTela.calcular(obs, emb, som, batida);
+                        for (int a = 0; a <= 255; a += 5) piorGeral = Math.max(piorGeral, c.escurecimento(a / 255.0F));
+                        if (emb >= 1.0F) {
+                            confere(c.vinheta() == 0.0F, "embaixo da nave ainda há vinheta (" + c + ")");
+                            piorCentroEmbaixo = Math.max(piorCentroEmbaixo, c.escurecimento(0.0F));
+                            piorBordaEmbaixo = Math.max(piorBordaEmbaixo, c.escurecimento(1.0F));
+                        }
+                    }
+                }
+            }
+        }
+        CamadasTela.Alfas deLonge = CamadasTela.calcular(1.0F, 0.0F, 0.0F, 0.0F);
+        OvniMod.LOGGER.info("[OVNI teste] camadas: pior em qualquer ponto {}%; embaixo da nave, centro {}% e cantos {}%; de longe, cantos {}%",
+                Math.round(piorGeral * 100), Math.round(piorCentroEmbaixo * 100), Math.round(piorBordaEmbaixo * 100),
+                Math.round(deLonge.escurecimento(1.0F) * 100));
+        confere(piorGeral <= CamadasTela.TETO_ESCURECIMENTO + 1.0E-4F, "as camadas somadas escurecem " + piorGeral + " (teto 0,35)");
+        confere(piorCentroEmbaixo <= CamadasTela.ESCURO_EMBAIXO + 0.005F, "embaixo da nave o centro escurece " + piorCentroEmbaixo);
+        confere(piorBordaEmbaixo <= 0.20F, "embaixo da nave as bordas escurecem " + piorBordaEmbaixo + " (máximo 20%, com o pulso)");
+        confere(deLonge.vinheta() > 0.25F, "de longe a vinheta devia continuar (" + deLonge + ")");
+        terminar(h);
+    }
+
+    // =====================================================================
+    // 17. Com a nave em cima: nem Escuridão nem Cegueira
+    // =====================================================================
+
+    @GameTest(template = PALCO, skyAccess = true, batch = "ovni_17_sem_escuridao", timeoutTicks = 1000)
+    public static void naveEmCimaNaoAplicaEscuridaoNemCegueira(GameTestHelper h) {
+        MinecraftServer server = preparar(h, MEIA_NOITE);
+        ServerLevel level = h.getLevel();
+        ServerPlayer jogador = jogadorNoServidor(h, 8, 0, 8);
+        forcarChunks(level, jogador.blockPosition(), 10);
+        List<OvniEntity> nave = new ArrayList<>();
+
+        h.startSequence()
+                .thenWaitUntil(() -> chunksProntos(level))
+                .thenExecute(() -> confereMundoLimpo(server, "chunks prontos"))
+                .thenExecute(() -> {
+                    // Sem nave, o susto das sombras escurece normalmente (o gancho funciona).
+                    SombraEntity.escurecerNoSusto(jogador);
+                    confere(jogador.hasEffect(MobEffects.DARKNESS) && jogador.hasEffect(MobEffects.BLINDNESS),
+                            "sem nave, o susto devia dar Escuridão e Cegueira");
+                    jogador.removeAllEffects();
+
+                    OvniEntity ovni = EventosOvni.invocarPerto(jogador);
+                    confere(ovni != null, "o /ovni perto não criou a nave");
+                    nave.add(ovni);
+                    confere(ovni.naveEmCima(jogador), "a nave do /ovni perto devia contar como em cima");
+                    for (int i = 0; i < 5; i++) ovni.efeitoSombrio(level, jogador, 0);
+                    SombraEntity.escurecerNoSusto(jogador);
+                    confereSemEscuro(jogador, "logo depois do /ovni perto");
+                })
+                // A nave agindo sozinha (efeitos, sombras, feixe) por 600 ticks: nunca escurece o jogador.
+                .thenExecuteFor(600, () -> confereSemEscuro(jogador, "com a nave do /ovni perto agindo"))
+                .thenExecute(() -> {
+                    // Na posição normal (110 blocos), a nave também está perto: sem Escuridão.
+                    primeira(nave).discard();
+                    nave.clear();
+                    OvniEntity ovni = EventosOvni.invocar(jogador);
+                    confere(ovni != null, "não deu para invocar o OVNI normal: " + descreverOvniAtivo(server));
+                    nave.add(ovni);
+                })
+                .thenWaitUntil(() -> confere(!primeira(nave).chegando(), "a nave ainda está descendo"))
+                .thenExecute(() -> {
+                    OvniEntity ovni = primeira(nave);
+                    double horizontal = distanciaHorizontal(ovni, jogador);
+                    confere(horizontal < OvniEntity.DISTANCIA_SEM_ESCURIDAO && ovni.naveEmCima(jogador),
+                            "a 110 blocos a nave devia contar como perto (está a " + horizontal + ")");
+                    ovni.efeitoSombrio(level, jogador, 0);
+                    SombraEntity.escurecerNoSusto(jogador);
+                    confereSemEscuro(jogador, "com a nave a " + Math.round(horizontal) + " blocos");
+                    // Bem longe (a 140 blocos do centro), a Escuridão volta.
+                    moverNaDirecaoDaNave(jogador, ovni, OvniEntity.DISTANCIA_SEM_ESCURIDAO + 10.0);
+                    confere(!ovni.naveEmCima(jogador), "a 140 blocos a nave não devia contar como perto");
+                    ovni.efeitoSombrio(level, jogador, 0);
+                    confere(jogador.hasEffect(MobEffects.DARKNESS), "longe da nave, a Escuridão do OVNI devia continuar");
+                    OvniMod.LOGGER.info("[OVNI teste] sem escuridão: nada a {} blocos e no /ovni perto; Escuridão a {} blocos",
+                            Math.round(horizontal), Math.round(distanciaHorizontal(ovni, jogador)));
+                })
+                .thenExecute(() -> limpar(h))
+                .thenSucceed();
+    }
+
+    private static void confereSemEscuro(ServerPlayer jogador, String quando) {
+        confere(!jogador.hasEffect(MobEffects.DARKNESS), "o jogador recebeu Escuridão " + quando);
+        confere(!jogador.hasEffect(MobEffects.BLINDNESS), "o jogador recebeu Cegueira " + quando);
+    }
+
+    private static int[][] lerAlfaDaVinheta() {
+        try (InputStream in = CamadasTela.class.getResourceAsStream("/assets/ovni/textures/gui/vinheta.png")) {
+            confere(in != null, "não achei a textura da vinheta");
+            BufferedImage img = ImageIO.read(in);
+            int[][] alfa = new int[img.getHeight()][img.getWidth()];
+            for (int y = 0; y < img.getHeight(); y++) {
+                for (int x = 0; x < img.getWidth(); x++) alfa[y][x] = img.getRGB(x, y) >>> 24;
+            }
+            return alfa;
+        } catch (IOException e) {
+            throw new GameTestAssertException("não deu para ler a vinheta: " + e);
+        }
+    }
+
+    private static String lerTexto(String caminho) {
+        try (InputStream in = CamadasTela.class.getResourceAsStream(caminho)) {
+            confere(in != null, "não achei " + caminho);
+            return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new GameTestAssertException("não deu para ler " + caminho + ": " + e);
+        }
     }
 
     /** Põe o jogador a {@code distancia} blocos do centro da nave, na horizontal, na reta entre os dois. */

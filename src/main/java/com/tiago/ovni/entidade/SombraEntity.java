@@ -128,10 +128,19 @@ public class SombraEntity extends Mob {
         if (OvniConfig.SUSTO.get()) {
             level.playSound(null, jogador.getX(), jogador.getY(), jogador.getZ(),
                     SoundEvents.ENDERMAN_SCREAM, SoundSource.HOSTILE, 1.0F, 0.5F);
-            jogador.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 30, 0, false, false, false));
-            jogador.addEffect(new MobEffectInstance(MobEffects.DARKNESS, 100, 0, false, false, false));
+            escurecerNoSusto(jogador);
         }
         desaparecer(level, true);
+    }
+
+    /**
+     * Cegueira e Escuridão do susto. Com a nave perto, só o grito: as duas deixam preto tudo além de ~14 blocos,
+     * e embaixo da nave sobrava só um oval de chão no meio da tela. Público para os testes.
+     */
+    public static void escurecerNoSusto(ServerPlayer jogador) {
+        if (OvniEntity.naveEmCimaDe(jogador)) return;
+        jogador.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 30, 0, false, false, false));
+        jogador.addEffect(new MobEffectInstance(MobEffects.DARKNESS, 100, 0, false, false, false));
     }
 
     public void desaparecer(ServerLevel level, boolean comEfeito) {

@@ -92,7 +92,8 @@ public final class OvniConfig {
     static { B.comment("O que acontece com as sombras enquanto o OVNI observa").push("sombras"); }
 
     public static final ModConfigSpec.BooleanValue ESCURIDAO = B
-            .comment("Pulsos do efeito Escuridão no jogador")
+            .comment("Pulsos do efeito Escuridão no jogador. Nunca com a nave perto (centro a menos de 130 blocos",
+                    "na horizontal, ou no /ovni perto): com o padrão de 110 blocos, só acontece se ele se afastar.")
             .define("escuridao", true);
 
     public static final ModConfigSpec.BooleanValue APAGAR_LUZES = B

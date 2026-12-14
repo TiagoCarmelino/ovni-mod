@@ -106,6 +106,11 @@ public class OvniEntity extends Mob {
      * a borda mais próxima fica ~20 blocos antes de passar por cima do jogador.
      */
     private static final double DISTANCIA_MINIMA = FormaOvni.RAIO_MAXIMO + 20.0;
+    /**
+     * Com o centro da nave a menos disto (na horizontal; a borda a menos de 30 blocos), ela está "perto" e o
+     * mod não aplica Escuridão nem Cegueira. Com o padrão (110 blocos), vale o encontro inteiro.
+     */
+    public static final double DISTANCIA_SEM_ESCURIDAO = FormaOvni.RAIO_MAXIMO + 30.0;
     /** Mínimo que o jogador anda na direção da nave até ficar embaixo do disco (veja {@link #distanciaDeFuga}). */
     private static final double MARGEM_FUGA = 10.0;
     /** Espaçamento dos blocos de luz no chão, sob o feixe. */
@@ -277,6 +282,24 @@ public class OvniEntity extends Mob {
             Visao.somNaDirecao(level, alvo, this.posicaoPerto, ModSons.POUSO.get(), 1.0F, 0.5F);
             Visao.somNaDirecao(level, alvo, this.posicaoPerto, ModSons.POUSO_ECO.get(), 1.0F, 0.5F);
         }
+    }
+
+    /**
+     * Se a nave está perto deste jogador: no /ovni perto, ou com o centro a menos de
+     * {@link #DISTANCIA_SEM_ESCURIDAO} blocos na horizontal. Aí nada do mod escurece a tela dele com
+     * Escuridão ou Cegueira.
+     */
+    public boolean naveEmCima(Player jogador) {
+        if (paradaPerto()) return true;
+        double dx = jogador.getX() - this.getX();
+        double dz = jogador.getZ() - this.getZ();
+        return dx * dx + dz * dz < DISTANCIA_SEM_ESCURIDAO * DISTANCIA_SEM_ESCURIDAO;
+    }
+
+    /** Se algum OVNI ativo está perto deste jogador ({@link #naveEmCima}). Usado pelo susto das sombras. */
+    public static boolean naveEmCimaDe(ServerPlayer jogador) {
+        OvniEntity ovni = EventosOvni.ovniAtivo(jogador.server);
+        return ovni != null && ovni.level() == jogador.level() && ovni.naveEmCima(jogador);
     }
 
     /** Se está no modo do /ovni perto (parada em cima do jogador). Para os testes. */
@@ -646,9 +669,16 @@ public class OvniEntity extends Mob {
     }
 
     private void efeitoSombrio(ServerLevel level, ServerPlayer alvo) {
-        int escolha = this.random.nextInt(3);
+        efeitoSombrio(level, alvo, this.random.nextInt(3));
+    }
 
-        if (escolha == 0 && OvniConfig.ESCURIDAO.get()) {
+    /**
+     * 0 = Escuridão, 1 = apagar luzes, 2 = som de caverna. Com a nave perto ({@link #naveEmCima}), a Escuridão
+     * vira o som: com ela, tudo além de ~14 blocos fica preto (com o Bliss, e sem shader pela neblina), e
+     * embaixo da nave sobrava só um oval de chão no meio da tela. Público para os testes.
+     */
+    public void efeitoSombrio(ServerLevel level, ServerPlayer alvo, int escolha) {
+        if (escolha == 0 && OvniConfig.ESCURIDAO.get() && !naveEmCima(alvo)) {
             alvo.addEffect(new MobEffectInstance(MobEffects.DARKNESS, 120, 0, false, false, false));
         } else if (escolha == 1 && OvniConfig.APAGAR_LUZES.get()) {
             Luzes.piscar(level, alvo.blockPosition(), 8, 14);

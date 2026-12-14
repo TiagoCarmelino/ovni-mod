@@ -18,6 +18,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.material.FogType;
@@ -64,12 +65,8 @@ public final class EfeitosCliente {
     private static final double ESCURO_COMECA = FormaOvni.RAIO * 1.2;
     private static final double ESCURO_MAXIMO = FormaOvni.RAIO * 0.5;
 
-    /** Escurecimento máximo da tela pela vinheta e pelo escuro embaixo somados, nos cantos (o meio fica claro). */
-    static final float TETO_ESCURECIMENTO = 0.35F;
-    /** Preenchimento da tela inteira embaixo da nave. */
-    private static final float ESCURO_EMBAIXO_TELA = 0.08F;
-    /** Alfa da vinheta nos cantos para o observado, antes do teto (antes era 0,85, e os cantos ficavam pretos). */
-    private static final float VINHETA_MAXIMA = 0.30F;
+    /** Alfas das camadas de tela no último quadro (vinheta, escuro embaixo, pulso), para o log de depuração. */
+    private static CamadasTela.Alfas ultimasCamadas = new CamadasTela.Alfas(0.0F, 0.0F, 0.0F);
 
     private EfeitosCliente() {}
 
@@ -309,6 +306,17 @@ public final class EfeitosCliente {
                 String.format("%.2f", feixe), mc.level.getDayTime() % 24000L, mc.options.gamma().get());
         OvniMod.LOGGER.info("[OVNI depuração] efeitos: [{}]; luz no pé: bloco {} céu {}; blocos minecraft:light a 12 blocos: {}",
                 efeitos, mc.level.getBrightness(LightLayer.BLOCK, pe), mc.level.getBrightness(LightLayer.SKY, pe), luzes);
+        // Tudo o que pode escurecer a tela, com a intensidade de agora. Os alfas das camadas do mod valem nos
+        // cantos; o centro só recebe o escuro uniforme (a vinheta e o pulso têm alfa 0 no meio da textura).
+        CamadasTela.Alfas c = ultimasCamadas;
+        OvniMod.LOGGER.info("[OVNI depuração] camadas do mod: escuro embaixo {}% (uniforme), vinheta roxa {}% e pulso das sombras {}% "
+                        + "nos cantos -> escurece o centro {}% e os cantos {}%",
+                pct(c.embaixo()), pct(c.vinheta()), pct(c.pulso()), pct(c.escurecimento(0.0F)), pct(c.escurecimento(1.0F)));
+        OvniMod.LOGGER.info("[OVNI depuração] efeitos do vanilla: Escuridão {} (fator {}; com o Bliss deixa preto o que está a mais "
+                        + "de ~14 blocos, sem shader a neblina fecha em ~15), Cegueira {}; neblina da nave: {}",
+                jogador.hasEffect(MobEffects.DARKNESS) ? "ATIVA" : "não",
+                String.format("%.2f", fatorEscuridao(jogador)),
+                jogador.hasEffect(MobEffects.BLINDNESS) ? "ATIVA" : "não", TiposNave.estado());
         OvniMod.LOGGER.info("[OVNI depuração] neblina do terreno {}-{} -> {}-{}; cor {} -> {} (o Bliss ignora as duas)",
                 Math.round(NEBLINA_ANTES[0]), Math.round(NEBLINA_ANTES[1]), Math.round(NEBLINA_DEPOIS[0]),
                 Math.round(NEBLINA_DEPOIS[1]), rgb(COR_ANTES), rgb(COR_DEPOIS));
@@ -321,6 +329,16 @@ public final class EfeitosCliente {
 
     private static String rgb(float[] c) {
         return String.format("(%.2f, %.2f, %.2f)", c[0], c[1], c[2]);
+    }
+
+    private static long pct(float v) {
+        return Math.round(v * 100.0F);
+    }
+
+    /** Força da Escuridão agora (0 a 1), a mesma que o jogo usa para escurecer a luz e fechar a neblina. */
+    private static float fatorEscuridao(LocalPlayer jogador) {
+        MobEffectInstance efeito = jogador.getEffect(MobEffects.DARKNESS);
+        return efeito != null ? efeito.getBlendFactor(jogador, 1.0F) : 0.0F;
     }
 
     // ------------------------------------------------------------------
@@ -368,7 +386,11 @@ public final class EfeitosCliente {
 
         float obs = OvniConfig.VINHETA.get() ? observado(pt) : 0.0F;
         float som = OvniConfig.PULSO_SOMBRA.get() ? sombra(pt) : 0.0F;
-        float emb = embaixo(pt);
+        // Quanto está embaixo da nave, mesmo com o escuroEmbaixo desligado: embaixo dela, a vinheta some.
+        float emb = Mth.lerp(pt, embaixoAntes, embaixo);
+        CamadasTela.Alfas alfas = CamadasTela.calcular(obs, emb, som, som > 0.001F ? batida(pt) : 0.0F);
+        if (!OvniConfig.ESCURO_EMBAIXO.get()) alfas = new CamadasTela.Alfas(0.0F, alfas.pulso(), alfas.vinheta());
+        ultimasCamadas = alfas;
         if (obs <= 0.001F && som <= 0.001F && emb <= 0.001F) return;
 
         int largura = g.guiWidth();
@@ -379,30 +401,24 @@ public final class EfeitosCliente {
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
 
-        // Embaixo da nave: a tela inteira fica só um pouco mais escura (8%)
-        int alfaEmbaixo = Math.round(emb * ESCURO_EMBAIXO_TELA * 255.0F);
+        // Embaixo da nave: a tela inteira fica só um pouco mais escura (8%, uniforme). Sem vinheta.
+        int alfaEmbaixo = Math.round(alfas.embaixo() * 255.0F);
         if (alfaEmbaixo > 0) {
             g.fill(0, 0, largura, altura, alfaEmbaixo << 24 | 0x020005);
         }
 
-        // Teto de 35% para tudo somado: escuro embaixo, pulso da sombra e vinheta (nessa ordem de prioridade)
-        float embaixoReal = alfaEmbaixo / 255.0F;
-        float alfaPulso = som > 0.001F ? alfaPulso(som, batida(pt), embaixoReal) : 0.0F;
-        float alfaVinheta = alfaVinheta(obs, som, embaixoReal, alfaPulso);
-
-        // Vinheta do OVNI: bordas escurecidas, puxando para o roxo
-        if (alfaVinheta > 0.001F) {
-            g.setColor(0.04F, 0.0F, 0.07F, alfaVinheta);
+        // Vinheta do OVNI: bordas escurecidas, puxando para o roxo (some embaixo da nave)
+        if (alfas.vinheta() > 0.001F) {
+            g.setColor(0.04F, 0.0F, 0.07F, alfas.vinheta());
             desenharVinheta(g, 0, 0, largura, altura, 0);
         }
 
         // Pulso da sombra: vinheta vermelho-escura que bate com o coração e treme um pouco
-        if (alfaPulso > 0.001F) {
-            float alfa = alfaPulso;
+        if (alfas.pulso() > 0.001F) {
             int tremor = Math.round(som * 3.0F);
             int dx = tremor > 0 ? mc.level.random.nextInt(tremor * 2 + 1) - tremor : 0;
             int dy = tremor > 0 ? mc.level.random.nextInt(tremor * 2 + 1) - tremor : 0;
-            g.setColor(0.22F, 0.0F, 0.0F, alfa);
+            g.setColor(0.22F, 0.0F, 0.0F, alfas.pulso());
             // Um pouco maior que a tela, para o deslocamento do tremido nunca mostrar a beirada
             desenharVinheta(g, dx, dy, largura, altura, tremor + 1);
         }
@@ -411,35 +427,6 @@ public final class EfeitosCliente {
         RenderSystem.disableBlend();
         RenderSystem.depthMask(true);
         RenderSystem.enableDepthTest();
-    }
-
-    /*
-     * Os alfas abaixo valem nos cantos, onde a textura da vinheta tem alfa 1 (no meio dos lados ela tem ~0,70 e
-     * no centro 0). Somadas, as camadas nunca escurecem a tela mais que TETO_ESCURECIMENTO:
-     * 1 - (1 - embaixo)(1 - pulso)(1 - vinheta) ≤ 0,35.
-     */
-
-    /** O que ainda cabe no teto depois das camadas que já escurecem {@code 1 - livre} da tela. */
-    private static float restoDoTeto(float livre) {
-        return Mth.clamp(1.0F - (1.0F - TETO_ESCURECIMENTO) / Math.max(livre, 1.0F - TETO_ESCURECIMENTO), 0.0F, 1.0F);
-    }
-
-    /**
-     * Pulso vermelho da sombra: tem prioridade sobre a vinheta roxa. Na batida mais forte, com a sombra colada,
-     * ocupa tudo o que sobra do teto depois do escuro embaixo; entre as batidas, ~40% disso.
-     */
-    static float alfaPulso(float sombra, float batida, float alfaEmbaixo) {
-        float forca = Mth.clamp(sombra * (0.35F + 0.55F * batida) / 0.9F, 0.0F, 1.0F);
-        return forca * restoDoTeto(1.0F - alfaEmbaixo);
-    }
-
-    /**
-     * Vinheta roxa do observado: 30% nos cantos, ou só o que sobra do teto. Com uma sombra perto ela recua
-     * (até 60%), para a batida do pulso continuar aparecendo mesmo embaixo da nave.
-     */
-    static float alfaVinheta(float observado, float sombra, float alfaEmbaixo, float alfaPulso) {
-        float desejada = observado * VINHETA_MAXIMA * (1.0F - 0.6F * Mth.clamp(sombra, 0.0F, 1.0F));
-        return Math.min(desejada, restoDoTeto((1.0F - alfaEmbaixo) * (1.0F - alfaPulso)));
     }
 
     /**

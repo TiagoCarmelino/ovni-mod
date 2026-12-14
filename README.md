@@ -4,7 +4,7 @@ Um disco gigante de 200 blocos de diâmetro desce das nuvens à noite. O casco �
 Se você encarar por alguns segundos ou entrar embaixo do disco, ele carrega por um instante (os propulsores e o núcleo ficam mais fortes, o zumbido sobe e o casco inclina), dispara pro alto em diagonal deixando um rastro de luz e some no céu com um brilhinho de quatro pontas e um "ting" cristalino.
 Enquanto ele está lá, **as sombras ganham vida**:
 
-- **Escuridão**: pulsos do efeito Escuridão.
+- **Escuridão**: pulsos do efeito Escuridão, só com a nave longe (a mais de 130 blocos). Com ela perto ou em cima, nada escurece a tela além de um leve escuro uniforme.
 - **Luzes que apagam**: tochas e lanternas em volta se apagam e ficam no lugar, só que apagadas, soltando fumaça. Para reacender, clique com o botão direito usando um isqueiro ou uma tocha. Quebrar uma tocha apagada devolve a tocha normal.
 - **Figuras de sombra**: aparecem no escuro, atrás de você, e ficam encarando. Se você olha, elas se desfazem em fumaça. Se você **não** olha, elas vão chegando mais perto... e quando estão perto você ouve um coração batendo. Se uma chegar colada em você, ela te dá um susto.
 - **Feixe**. De vez em quando, o núcleo se acende e projeta uma coluna branco-azulada, da largura da abertura, até o terreno. Blocos de luz invisíveis iluminam a coluna e um círculo de ~49 blocos de diâmetro no chão. A iluminação some quando o feixe termina.

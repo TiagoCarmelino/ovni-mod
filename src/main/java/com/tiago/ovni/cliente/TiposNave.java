@@ -36,6 +36,8 @@ final class TiposNave extends RenderType {
     private static boolean medida;
     private static float inicioAntes, fimAntes;
     private static boolean esticada;
+    /** Fim da neblina esticada no último desenho da nave (-1 se não esticou), para o log de depuração. */
+    private static float ultimoFim = -1.0F;
 
     private TiposNave(String nome, VertexFormat formato, VertexFormat.Mode modo, int tamanho, boolean quebra,
                       boolean ordenar, Runnable preparar, Runnable limpar) {
@@ -105,6 +107,7 @@ final class TiposNave extends RenderType {
 
     private static void esticarNeblina() {
         esticada = false;
+        ultimoFim = -1.0F;
         if (!medida || !podeEsticar()) return;
         float inicio = RenderSystem.getShaderFogStart();
         float fim = RenderSystem.getShaderFogEnd();
@@ -120,6 +123,13 @@ final class TiposNave extends RenderType {
         RenderSystem.setShaderFogStart(novoInicio);
         RenderSystem.setShaderFogEnd(novoFim);
         esticada = true;
+        ultimoFim = novoFim;
+    }
+
+    /** Para o log de depuração: se a neblina foi esticada para a nave no último quadro, e até onde. */
+    static String estado() {
+        if (!podeEsticar()) return "não esticada (Cegueira, Escuridão ou dentro de um líquido: a nave some junto)";
+        return ultimoFim > 0.0F ? String.format("esticada até %.0f blocos", ultimoFim) : "sem mudança (já cobria a nave)";
     }
 
     private static void restaurarNeblina() {
