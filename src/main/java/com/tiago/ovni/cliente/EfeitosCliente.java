@@ -385,17 +385,20 @@ public final class EfeitosCliente {
             g.fill(0, 0, largura, altura, alfaEmbaixo << 24 | 0x020005);
         }
 
-        // Vinheta do OVNI: bordas escurecidas, puxando para o roxo, com o teto de 35% somado ao escuro embaixo
-        float alfaVinheta = alfaVinheta(obs, alfaEmbaixo / 255.0F);
+        // Teto de 35% para tudo somado: escuro embaixo, pulso da sombra e vinheta (nessa ordem de prioridade)
+        float embaixoReal = alfaEmbaixo / 255.0F;
+        float alfaPulso = som > 0.001F ? alfaPulso(som, batida(pt), embaixoReal) : 0.0F;
+        float alfaVinheta = alfaVinheta(obs, som, embaixoReal, alfaPulso);
+
+        // Vinheta do OVNI: bordas escurecidas, puxando para o roxo
         if (alfaVinheta > 0.001F) {
             g.setColor(0.04F, 0.0F, 0.07F, alfaVinheta);
             desenharVinheta(g, 0, 0, largura, altura, 0);
         }
 
         // Pulso da sombra: vinheta vermelho-escura que bate com o coração e treme um pouco
-        if (som > 0.001F) {
-            float batida = batida(pt);
-            float alfa = Math.min(1.0F, som * (0.35F + 0.55F * batida));
+        if (alfaPulso > 0.001F) {
+            float alfa = alfaPulso;
             int tremor = Math.round(som * 3.0F);
             int dx = tremor > 0 ? mc.level.random.nextInt(tremor * 2 + 1) - tremor : 0;
             int dy = tremor > 0 ? mc.level.random.nextInt(tremor * 2 + 1) - tremor : 0;
@@ -410,14 +413,33 @@ public final class EfeitosCliente {
         RenderSystem.enableDepthTest();
     }
 
-    /**
-     * Alfa da vinheta nos cantos (onde a textura tem alfa 1; no meio dos lados ela tem ~0,70 e no centro 0).
-     * Somada ao escuro embaixo ({@code alfaEmbaixo}), a tela nunca escurece mais que {@link #TETO_ESCURECIMENTO}:
-     * 1 - (1 - embaixo)(1 - vinheta) ≤ 0,35.
+    /*
+     * Os alfas abaixo valem nos cantos, onde a textura da vinheta tem alfa 1 (no meio dos lados ela tem ~0,70 e
+     * no centro 0). Somadas, as camadas nunca escurecem a tela mais que TETO_ESCURECIMENTO:
+     * 1 - (1 - embaixo)(1 - pulso)(1 - vinheta) ≤ 0,35.
      */
-    static float alfaVinheta(float observado, float alfaEmbaixo) {
-        float teto = 1.0F - (1.0F - TETO_ESCURECIMENTO) / (1.0F - Math.min(alfaEmbaixo, TETO_ESCURECIMENTO));
-        return Mth.clamp(Math.min(observado * VINHETA_MAXIMA, teto), 0.0F, 1.0F);
+
+    /** O que ainda cabe no teto depois das camadas que já escurecem {@code 1 - livre} da tela. */
+    private static float restoDoTeto(float livre) {
+        return Mth.clamp(1.0F - (1.0F - TETO_ESCURECIMENTO) / Math.max(livre, 1.0F - TETO_ESCURECIMENTO), 0.0F, 1.0F);
+    }
+
+    /**
+     * Pulso vermelho da sombra: tem prioridade sobre a vinheta roxa. Na batida mais forte, com a sombra colada,
+     * ocupa tudo o que sobra do teto depois do escuro embaixo; entre as batidas, ~40% disso.
+     */
+    static float alfaPulso(float sombra, float batida, float alfaEmbaixo) {
+        float forca = Mth.clamp(sombra * (0.35F + 0.55F * batida) / 0.9F, 0.0F, 1.0F);
+        return forca * restoDoTeto(1.0F - alfaEmbaixo);
+    }
+
+    /**
+     * Vinheta roxa do observado: 30% nos cantos, ou só o que sobra do teto. Com uma sombra perto ela recua
+     * (até 60%), para a batida do pulso continuar aparecendo mesmo embaixo da nave.
+     */
+    static float alfaVinheta(float observado, float sombra, float alfaEmbaixo, float alfaPulso) {
+        float desejada = observado * VINHETA_MAXIMA * (1.0F - 0.6F * Mth.clamp(sombra, 0.0F, 1.0F));
+        return Math.min(desejada, restoDoTeto((1.0F - alfaEmbaixo) * (1.0F - alfaPulso)));
     }
 
     /**

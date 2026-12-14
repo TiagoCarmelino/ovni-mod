@@ -1,7 +1,7 @@
 # OVNI – O Observador (NeoForge 1.21.1)
 
 Um disco gigante de 200 blocos de diâmetro desce das nuvens à noite. O casco é de metal grafite escuro e gasto, com a borda serrilhada de lâminas e placas, poucas luzinhas âmbar fracas, seis anéis de propulsor e uma abertura circular embaixo. Ele fica no céu **observando você** e chega mais perto enquanto você não olha.
-Se você encarar por alguns segundos ou tentar chegar perto, ele carrega por um instante (os propulsores e o núcleo ficam mais fortes, o zumbido sobe e o casco inclina), dispara pro alto em diagonal deixando um rastro de luz e some no céu com um brilhinho de quatro pontas e um "ting" cristalino.
+Se você encarar por alguns segundos ou entrar embaixo do disco, ele carrega por um instante (os propulsores e o núcleo ficam mais fortes, o zumbido sobe e o casco inclina), dispara pro alto em diagonal deixando um rastro de luz e some no céu com um brilhinho de quatro pontas e um "ting" cristalino.
 Enquanto ele está lá, **as sombras ganham vida**:
 
 - **Escuridão**: pulsos do efeito Escuridão.
@@ -43,7 +43,7 @@ Num mundo com cheats ligados:
 /ovni zerar          -> apaga a espera e o sorteio salvos no mundo
 /ovni marca          -> cria a marca do feixe no chão onde você está (com ou sem desenho, pela chance)
 /ovni marca desenho  -> a marca sempre com desenho (/ovni marca simples: sempre sem)
-/ovni perto          -> (teste) a nave para bem em cima de você, a 90 blocos, por ~60 s sem fugir
+/ovni perto          -> (teste) a nave para bem em cima de você, a 80 blocos, por ~60 s sem fugir
 ```
 
 `invocar`, `sombra`, `luzes` e `feixe` aceitam um jogador no final, por exemplo `/ovni invocar Tiago`. Só existe um OVNI por vez: `invocar` falha se já houver outro observando alguém.
@@ -77,10 +77,10 @@ Também dá pra mudar dentro do jogo: **Mods → OVNI → Config**.
 | `segundosForaDaSuperficie` | 30 | Se o observado entra numa caverna, quanto tempo a nave espera antes de ir embora |
 | `maximoSombrasTotal` | 3 | Máximo de sombras ao mesmo tempo somando o observado e quem está a até 64 blocos dele |
 | `duracaoSegundos` | 90 | Quanto tempo ele fica observando |
-| `distanciaObservacao` | 140 | Distância horizontal inicial da nave (nunca além da distância de visão do servidor menos um chunk) |
-| `alturaObservacao` | 90 | Altura em relação ao jogador, com ajuste para passar acima do terreno |
+| `distanciaObservacao` | 110 | Distância horizontal inicial da nave (nunca além da distância de visão do servidor menos um chunk). Se você entrar embaixo do disco (a menos de 100 blocos do centro), ela foge |
+| `alturaObservacao` | 80 | Altura em relação ao jogador, com ajuste para passar acima do terreno |
 | `descerDasNuvens` | sim | Ele aparece nas nuvens e desce devagar, com som grave |
-| `chegarMaisPerto` | sim | Enquanto você não encara, ele vem chegando mais perto |
+| `chegarMaisPerto` | sim | Enquanto você não encara, ele vem chegando mais perto (só com `distanciaObservacao` acima de 120) |
 | `segundosAteFugir` | 3 | Quanto tempo encarando até ele fugir |
 | `luzDoFeixe` | sim | Coloca blocos temporários de luz no chão e na coluna do feixe |
 | `apagarLuzes`, `escuridao`, `figurasDeSombra`, `sustoDaSombra` | sim | Liga e desliga cada efeito |

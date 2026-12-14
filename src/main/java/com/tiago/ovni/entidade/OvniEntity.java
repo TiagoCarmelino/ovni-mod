@@ -106,6 +106,8 @@ public class OvniEntity extends Mob {
      * a borda mais próxima fica ~20 blocos antes de passar por cima do jogador.
      */
     private static final double DISTANCIA_MINIMA = FormaOvni.RAIO_MAXIMO + 20.0;
+    /** Mínimo que o jogador anda na direção da nave até ficar embaixo do disco (veja {@link #distanciaDeFuga}). */
+    private static final double MARGEM_FUGA = 10.0;
     /** Espaçamento dos blocos de luz no chão, sob o feixe. */
     private static final int PASSO_LUZ_NO_CHAO = 3;
     /** Parte horizontal da fuga (em relação à vertical), quando o servidor não limita. */
@@ -349,12 +351,42 @@ public class OvniEntity extends Mob {
     }
 
     private Vec3 posicaoHorizontalDesejada(Player alvo) {
-        double dist = OvniConfig.DISTANCIA.get() - this.aproximacao;
-        // Nunca além do que o servidor rastreia e simula: lá a nave sumiria da tela ou ficaria parada.
-        if (alvo.level() instanceof ServerLevel level) dist = Math.min(dist, limiteHorizontal(level));
+        double dist = distanciaDesejada(alvo);
         double x = alvo.getX() + Math.cos(this.angulo) * dist;
         double z = alvo.getZ() + Math.sin(this.angulo) * dist;
         return new Vec3(x, 0.0, z);
+    }
+
+    /** Distância horizontal de observação agora: a do config, menos o quanto já se aproximou, dentro do limite do servidor. */
+    private double distanciaDesejada(Player alvo) {
+        double dist = OvniConfig.DISTANCIA.get() - this.aproximacao;
+        // Nunca além do que o servidor rastreia e simula: lá a nave sumiria da tela ou ficaria parada.
+        if (alvo.level() instanceof ServerLevel level) dist = Math.min(dist, limiteHorizontal(level));
+        return dist;
+    }
+
+    /**
+     * Pairando: a nave não recua quando o jogador vem na direção dela, então ele consegue entrar embaixo do
+     * disco. Ela só se move para não ficar mais longe que a distância de observação, na direção em que já está.
+     */
+    private Vec3 destinoSemRecuar(Player alvo) {
+        double ox = this.getX() - alvo.getX();
+        double oz = this.getZ() - alvo.getZ();
+        double d = Math.sqrt(ox * ox + oz * oz);
+        double desejada = distanciaDesejada(alvo);
+        if (d <= desejada || d < 1.0E-3) return new Vec3(this.getX(), 0.0, this.getZ());
+        this.angulo = Math.atan2(oz, ox);
+        return new Vec3(alvo.getX() + ox / d * desejada, 0.0, alvo.getZ() + oz / d * desejada);
+    }
+
+    /**
+     * Distância horizontal até o centro abaixo da qual o observado está embaixo do disco e a nave foge: o raio
+     * da nave (100 blocos, até as pontas das lâminas). Se ela observa de mais perto que o raio +
+     * {@link #MARGEM_FUGA} (config baixo ou servidor com poucos chunks), o limite encolhe junto, senão ela
+     * fugiria assim que chegasse. Não vale no /ovni perto.
+     */
+    public double distanciaDeFuga(Player alvo) {
+        return Math.max(4.0, Math.min(FormaOvni.RAIO_MAXIMO, distanciaDesejada(alvo) - MARGEM_FUGA));
     }
 
     private double alturaDeObservacao(Player alvo, double x, double z) {
@@ -438,7 +470,7 @@ public class OvniEntity extends Mob {
      */
     private double aproximacaoMaxima() {
         double dist = OvniConfig.DISTANCIA.get();
-        double minimo = Math.max(Math.max(OvniConfig.DISTANCIA_FUGA.get() + 8.0, dist * 0.55), DISTANCIA_MINIMA);
+        double minimo = Math.max(dist * 0.55, DISTANCIA_MINIMA);
         return Math.max(0.0, dist - minimo);
     }
 
@@ -517,7 +549,7 @@ public class OvniEntity extends Mob {
 
     /** Segue o observado de longe (ou desce das nuvens). Verdadeiro se começou a fuga. */
     private boolean moverObservando(ServerLevel level, ServerPlayer alvo, boolean descendo) {
-        Vec3 destino = posicaoHorizontalDesejada(alvo);
+        Vec3 destino = descendo ? posicaoHorizontalDesejada(alvo) : destinoSemRecuar(alvo);
         double x = descendo ? destino.x : Mth.lerp(0.03, this.getX(), destino.x);
         double z = descendo ? destino.z : Mth.lerp(0.03, this.getZ(), destino.z);
         double altura = alturaDeObservacao(alvo, x, z);
@@ -549,7 +581,8 @@ public class OvniEntity extends Mob {
         double distHorizontal = Math.sqrt(dx * dx + dz * dz);
 
         if (this.ticksVisto >= OvniConfig.SEGUNDOS_ATE_FUGIR.get() * 20
-                || distHorizontal < OvniConfig.DISTANCIA_FUGA.get()
+                // Entrou embaixo do disco (o /ovni perto nem passa por aqui)
+                || distHorizontal < distanciaDeFuga(alvo)
                 || this.tickCount > OvniConfig.DURACAO.get() * 20) {
             comecarFuga(level, alvo);
             return true;

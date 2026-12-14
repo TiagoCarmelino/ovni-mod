@@ -56,13 +56,14 @@ public final class OvniConfig {
 
     public static final ModConfigSpec.IntValue DISTANCIA = B
             .comment("Distância horizontal (blocos) de onde ele observa o jogador. A nave tem 200 blocos de diâmetro;",
-                    "com 140 ela aparece gigante, mas inteira na tela. Nunca passa da distância de visão do servidor",
-                    "(menos um chunk): com 10 chunks, até 144 blocos.")
-            .defineInRange("distanciaObservacao", 140, 24, 250);
+                    "com 110 a borda mais próxima fica a ~10 blocos de passar por cima do jogador. Se o jogador entrar",
+                    "embaixo do disco (mais perto que o raio, 100 blocos), ela foge. Nunca passa da distância de visão",
+                    "do servidor (menos um chunk): com 10 chunks, até 144 blocos.")
+            .defineInRange("distanciaObservacao", 110, 24, 250);
 
     public static final ModConfigSpec.IntValue ALTURA = B
             .comment("Altura (blocos) acima do jogador onde ele fica (também a altura do /ovni perto)")
-            .defineInRange("alturaObservacao", 90, 8, 160);
+            .defineInRange("alturaObservacao", 80, 8, 160);
 
     public static final ModConfigSpec.BooleanValue DESCER_DAS_NUVENS = B
             .comment("Quando aparece, ele desce devagar das nuvens (~5 s) com um som grave e longo, em vez de já estar lá")
@@ -75,10 +76,6 @@ public final class OvniConfig {
     public static final ModConfigSpec.IntValue SEGUNDOS_ATE_FUGIR = B
             .comment("Quantos segundos olhando direto para o OVNI até ele fugir")
             .defineInRange("segundosAteFugir", 3, 1, 60);
-
-    public static final ModConfigSpec.IntValue DISTANCIA_FUGA = B
-            .comment("Se o jogador chegar mais perto que isso (blocos, na horizontal), o OVNI foge")
-            .defineInRange("distanciaFuga", 18, 4, 100);
 
     public static final ModConfigSpec.IntValue SEGUNDOS_FORA_DA_SUPERFICIE = B
             .comment("Se o jogador observado sair da superfície (entrar numa caverna), o OVNI espera estes segundos.",

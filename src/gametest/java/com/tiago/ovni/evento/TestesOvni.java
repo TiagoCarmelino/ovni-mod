@@ -5,6 +5,7 @@ import com.tiago.ovni.ModEntidades;
 import com.tiago.ovni.OvniConfig;
 import com.tiago.ovni.OvniMod;
 import com.tiago.ovni.entidade.Abducao;
+import com.tiago.ovni.entidade.FormaOvni;
 import com.tiago.ovni.entidade.OvniEntity;
 import com.tiago.ovni.entidade.SombraEntity;
 import net.minecraft.commands.CommandSource;
@@ -16,6 +17,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.Chicken;
+import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.animal.Sheep;
 import net.minecraft.world.entity.animal.horse.Horse;
@@ -32,6 +34,7 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -68,8 +71,8 @@ import java.util.stream.Collectors;
 import java.util.regex.Pattern;
 
 /**
- * Testes automáticos da raridade, da superfície, da regra de um OVNI por vez, da abdução, das marcas no chão
- * e do /ovni perto.
+ * Testes automáticos da raridade, da superfície, da regra de um OVNI por vez, da abdução, das marcas no chão,
+ * do /ovni perto e da fuga com o jogador embaixo do disco.
  * Rodam no servidor de GameTest, sem janela: {@code .\gradlew.bat runGameTestServer}.
  *
  * Cada teste está num lote (batch) próprio, então eles rodam um depois do outro: todos mexem no
@@ -210,7 +213,7 @@ public final class TestesOvni {
         final long dia = 10L; // longe do dia mínimo, para só a espera bloquear as noites seguintes
         MinecraftServer server = preparar(h, dia * DIA + MEIA_NOITE);
         ServerPlayer jogador = jogadorNoServidor(h, 8, 0, 8);
-        // A nave fica a ~140 blocos e a fuga sobe ~400 com até ~97 na horizontal (o servidor de teste não tem
+        // A nave fica a ~110 blocos e a fuga sobe ~400 com até ~97 na horizontal (o servidor de teste não tem
         // distância de visão, então não há limite): os chunks precisam estar ativos até lá.
         forcarChunks(h.getLevel(), jogador.blockPosition(), 16);
         EstadoOvni estado = EstadoOvni.de(server);
@@ -549,7 +552,7 @@ public final class TestesOvni {
         Map<Mob, String> protegidos = new java.util.LinkedHashMap<>();
         Mob[] renomeado = {null};
         // Se o animal que ganhou nome foi visto solto e com Queda Lenta (conferido logo depois, porque o feixe
-        // pode continuar ligado mais tempo que o efeito, levando os outros até a barriga, a ~90 blocos).
+        // pode continuar ligado mais tempo que o efeito, levando os outros até a barriga, a ~80 blocos).
         boolean[] soltoComQuedaLenta = {false};
         List<String> violacoes = new ArrayList<>();
 
@@ -899,6 +902,116 @@ public final class TestesOvni {
     }
 
     // =====================================================================
+    // 14. Embaixo do disco: a nave foge (e não recua quando o jogador vem)
+    // =====================================================================
+
+    @GameTest(template = PALCO, skyAccess = true, batch = "ovni_14_embaixo", timeoutTicks = 1000)
+    public static void entrarEmbaixoDoDiscoFazFugir(GameTestHelper h) {
+        MinecraftServer server = preparar(h, MEIA_NOITE);
+        ServerPlayer jogador = jogadorNoServidor(h, 8, 0, 8);
+        forcarChunks(h.getLevel(), jogador.blockPosition(), 10);
+        List<OvniEntity> nave = new ArrayList<>();
+        Vec3[] lugar = {Vec3.ZERO};
+        long[] dentro = {0L};
+        double raio = FormaOvni.RAIO_MAXIMO;
+
+        h.startSequence()
+                .thenWaitUntil(() -> chunksProntos(h.getLevel()))
+                .thenExecute(() -> confereMundoLimpo(server, "chunks prontos"))
+                .thenExecute(() -> {
+                    // Olhando para o chão: assim nunca encara a nave, e só a distância pode fazer ela fugir.
+                    jogador.setXRot(90.0F);
+                    OvniEntity ovni = EventosOvni.invocar(jogador);
+                    confere(ovni != null, "não deu para invocar o OVNI: " + descreverOvniAtivo(server));
+                    nave.add(ovni);
+                })
+                .thenWaitUntil(() -> confere(!primeira(nave).chegando(), "a nave ainda está descendo"))
+                .thenExecute(() -> {
+                    OvniEntity ovni = primeira(nave);
+                    confere(ovni.ativa(), "a nave fugiu antes de o jogador se mexer");
+                    double horizontal = Math.hypot(ovni.getX() - jogador.getX(), ovni.getZ() - jogador.getZ());
+                    double fuga = ovni.distanciaDeFuga(jogador);
+                    OvniMod.LOGGER.info("[OVNI teste] embaixo: nave a {} blocos na horizontal, foge a menos de {}",
+                            String.format("%.1f", horizontal), String.format("%.1f", fuga));
+                    confere(Math.abs(horizontal - OvniConfig.DISTANCIA.get()) < 2.0,
+                            "a nave devia observar a " + OvniConfig.DISTANCIA.get() + " blocos, está a " + horizontal);
+                    confere(Math.abs(fuga - raio) < 0.01, "o limite da fuga devia ser o raio da nave (" + raio + "), é " + fuga);
+                    // Anda na direção da nave até ficar 5 blocos fora da borda.
+                    lugar[0] = ovni.position();
+                    moverNaDirecaoDaNave(jogador, ovni, raio + 5.0);
+                })
+                .thenExecuteFor(60, () -> {
+                    OvniEntity ovni = primeira(nave);
+                    confere(ovni.ativa(), "a nave fugiu com o jogador fora do disco (a " + distanciaHorizontal(ovni, jogador) + " blocos)");
+                    double andou = Math.hypot(ovni.getX() - lugar[0].x, ovni.getZ() - lugar[0].z);
+                    confere(andou < 0.5, "a nave recuou " + andou + " blocos quando o jogador veio na direção dela");
+                })
+                .thenExecute(() -> {
+                    // Entra embaixo do disco: 5 blocos dentro da borda.
+                    moverNaDirecaoDaNave(jogador, primeira(nave), raio - 5.0);
+                    dentro[0] = h.getLevel().getGameTime();
+                })
+                .thenWaitUntil(() -> confere(!primeira(nave).ativa(), "a nave não fugiu com o jogador embaixo do disco"))
+                .thenExecute(() -> {
+                    long passou = h.getLevel().getGameTime() - dentro[0];
+                    OvniMod.LOGGER.info("[OVNI teste] embaixo: fugiu {} tick(s) depois de o jogador entrar embaixo", passou);
+                    confere(passou <= 5, "a nave demorou " + passou + " ticks para fugir com o jogador embaixo");
+                    confere(primeira(nave).fase() == 1 || primeira(nave).fase() == 2, "a nave não entrou na fuga normal (fase " + primeira(nave).fase() + ")");
+                })
+                .thenExecute(() -> limpar(h))
+                .thenSucceed();
+    }
+
+    // =====================================================================
+    // 15. Animal solto dentro de um bloco sobe até o lugar livre (não sufoca)
+    // =====================================================================
+
+    @GameTest(template = PALCO, skyAccess = true, batch = "ovni_15_solto_no_bloco", timeoutTicks = 200)
+    public static void animalSoltoDentroDeUmBlocoNaoSufoca(GameTestHelper h) {
+        preparar(h, MEIA_NOITE);
+        ServerLevel level = h.getLevel();
+        // Um tronco de 3 blocos, e a vaca no meio dele, como se o puxão da subida a tivesse levado para dentro.
+        for (int y = 0; y <= 2; y++) h.setBlock(new BlockPos(8, y, 8), Blocks.OAK_LOG.defaultBlockState());
+        Cow vaca = EntityType.COW.create(level);
+        confere(vaca != null, "não deu para criar a vaca");
+        Vec3 dentro = h.absoluteVec(new Vec3(8.5, 0.5, 8.5));
+        vaca.moveTo(dentro.x, dentro.y, dentro.z, 0.0F, 0.0F);
+        CompoundTag antes = new CompoundTag();
+        antes.putBoolean("semIA", false);
+        antes.putBoolean("semGravidade", false);
+        vaca.getPersistentData().put(Abducao.MARCA, antes);
+        vaca.setNoAi(true);
+        vaca.setNoGravity(true);
+        level.addFreshEntity(vaca);
+        ANIMAIS.add(vaca);
+        confere(!level.noCollision(vaca), "a vaca devia começar dentro do tronco");
+
+        Abducao.soltarNoLivre(vaca);
+        double subiu = vaca.getY() - dentro.y;
+        OvniMod.LOGGER.info("[OVNI teste] solto no bloco: subiu {} blocos até o lugar livre", String.format("%.1f", subiu));
+        confere(level.noCollision(vaca), "a vaca continua dentro de um bloco depois de solta");
+        confere(subiu > 2.0 && subiu < 4.0, "a vaca devia subir até logo acima do tronco, subiu " + subiu);
+        confere(!vaca.isNoAi() && !vaca.isNoGravity() && vaca.hasEffect(MobEffects.SLOW_FALLING)
+                && !vaca.getPersistentData().contains(Abducao.MARCA), "a vaca não foi solta direito");
+        h.runAfterDelay(100, () -> {
+            confere(vaca.isAlive() && !vaca.isRemoved(), "a vaca solta morreu");
+            terminar(h);
+        });
+    }
+
+    /** Põe o jogador a {@code distancia} blocos do centro da nave, na horizontal, na reta entre os dois. */
+    private static void moverNaDirecaoDaNave(ServerPlayer jogador, OvniEntity ovni, double distancia) {
+        double dx = jogador.getX() - ovni.getX();
+        double dz = jogador.getZ() - ovni.getZ();
+        double d = Math.max(1.0E-3, Math.hypot(dx, dz));
+        jogador.moveTo(ovni.getX() + dx / d * distancia, jogador.getY(), ovni.getZ() + dz / d * distancia, 0.0F, 90.0F);
+    }
+
+    private static double distanciaHorizontal(Entity a, Entity b) {
+        return Math.hypot(a.getX() - b.getX(), a.getZ() - b.getZ());
+    }
+
+    // =====================================================================
     // Ajudantes
     // =====================================================================
 
@@ -1063,7 +1176,7 @@ public final class TestesOvni {
         };
     }
 
-    /** Força os chunks em volta (a nave fica a ~140 blocos e só age em chunk ativo). */
+    /** Força os chunks em volta (a nave fica a ~110 blocos e só age em chunk ativo). */
     private static void forcarChunks(ServerLevel level, BlockPos centro, int raio) {
         ChunkPos c = new ChunkPos(centro);
         for (int dx = -raio; dx <= raio; dx++) {

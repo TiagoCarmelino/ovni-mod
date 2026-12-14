@@ -102,7 +102,7 @@ public final class Abducao {
             }
             // Ficou protegido no meio do caminho (alguém pôs nome, laçou, montou): solta na hora.
             if (protegido(animal)) {
-                soltar(animal);
+                soltarNoLivre(animal);
                 it.remove();
                 this.levadosNoFeixe--; // não foi levado: a vaga volta
                 continue;
@@ -182,9 +182,20 @@ public final class Abducao {
     /** Solta todos os que estão subindo (feixe desligou, nave foi embora ou sumiu). */
     void soltarTodos(ServerLevel level) {
         for (Subida s : this.subindo) {
-            if (level.getEntity(s.id) instanceof Mob animal) soltar(animal);
+            if (level.getEntity(s.id) instanceof Mob animal) soltarNoLivre(animal);
         }
         this.subindo.clear();
+    }
+
+    /**
+     * Solta no meio da subida. O puxão para o centro da coluna atravessa galhos e paredes; se o animal
+     * ficou dentro de um bloco, ele sobe até o primeiro lugar livre (senão morreria sufocado).
+     */
+    public static void soltarNoLivre(Mob animal) {
+        for (int i = 0; i < 64 && !animal.level().noCollision(animal); i++) {
+            animal.setPos(animal.getX(), Math.floor(animal.getY()) + 1.0, animal.getZ());
+        }
+        soltar(animal);
     }
 
     /** Devolve a IA e a gravidade e dá Queda Lenta para ele não se machucar na queda. */
