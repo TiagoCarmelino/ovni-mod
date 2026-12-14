@@ -19,8 +19,8 @@ import net.minecraft.world.phys.Vec3;
  * </ul>
  */
 final class FeixeRenderer {
-    private static final RenderType NUCLEO = RenderType.beaconBeam(OvniMod.id("textures/entity/ovni_feixe_nucleo.png"), false);
-    private static final RenderType BRILHO = RenderType.beaconBeam(OvniMod.id("textures/entity/ovni_feixe.png"), true);
+    private static final RenderType NUCLEO = TiposNave.feixe(OvniMod.id("textures/entity/ovni_feixe_nucleo.png"), false);
+    private static final RenderType BRILHO = TiposNave.feixe(OvniMod.id("textures/entity/ovni_feixe.png"), true);
     private static final int LADOS = 32;
     /** O núcleo usa um a cada tantos lados do brilho. */
     private static final int PASSO_NUCLEO = 2;
@@ -31,11 +31,14 @@ final class FeixeRenderer {
     /** Com shaders a neblina já come parte do brilho; a camada interna fica um pouco mais densa. */
     private static final float[] DENSIDADES_SHADER = {0.42F, 0.27F, 0.15F};
     private static final float[] FASES_NUCLEO = {0.0F, 0.3F, 1.0F};
-    /** Raio do núcleo na saída e no chão: normal e com shaders (perto do raio do núcleo da nave). */
-    private static final float NUCLEO_TOPO = 1.4F;
-    private static final float NUCLEO_CHAO = 2.3F;
-    private static final float NUCLEO_TOPO_SHADER = 3.3F;
-    private static final float NUCLEO_CHAO_SHADER = 4.6F;
+    /** Raio do núcleo na saída e no chão: normal e com shaders (perto do raio do núcleo da nave), já na escala da nave. */
+    private static final float NUCLEO_TOPO = 1.4F * FormaOvni.ESCALA;
+    private static final float NUCLEO_CHAO = 2.3F * FormaOvni.ESCALA;
+    private static final float NUCLEO_TOPO_SHADER = 3.3F * FormaOvni.ESCALA;
+    private static final float NUCLEO_CHAO_SHADER = 4.6F * FormaOvni.ESCALA;
+    /** Blocos de coluna para cada volta da textura animada (núcleo e brilho), acompanhando a escala. */
+    private static final float REPETICAO_NUCLEO = 14.0F * FormaOvni.ESCALA;
+    private static final float REPETICAO_BRILHO = 22.0F * FormaOvni.ESCALA;
     /** Tem de bater com o alfa máximo no gradiente de ovni_feixe.png. */
     private static final float ALFA_MAXIMO = 0.42F;
     private static final int LARGURA_TEXTURA = 256;
@@ -84,7 +87,7 @@ final class FeixeRenderer {
                 // Centro mais claro que as bordas: o cilindro opaco parece luz, não um cano.
                 float luz = pulso * (0.6F + 0.4F * Mth.sqrt(frente)) * (1.0F - 0.18F * t);
                 aneis[anel][j] = new Ponto(x, y, z, X[i], inclinacao, Z[i],
-                        j / (float) lados, scroll + t * altura / 14.0F, escurecer(0xFFFFFF, luz));
+                        j / (float) lados, scroll + t * altura / REPETICAO_NUCLEO, escurecer(0xFFFFFF, luz));
             }
         }
         for (int anel = 0; anel < FASES_NUCLEO.length - 1; anel++) {
@@ -119,7 +122,7 @@ final class FeixeRenderer {
                     // opacidade na textura e o V percorre a animação ao longo da coluna.
                     float u = (0.5F + (LARGURA_TEXTURA - 1) * Math.min(alfa / ALFA_MAXIMO, 1.0F)) / LARGURA_TEXTURA;
                     aneis[anel][i] = new Ponto(x, y, z, X[i], inclinacao, Z[i],
-                            u, scroll + t * altura / 22.0F, COR_BRILHO);
+                            u, scroll + t * altura / REPETICAO_BRILHO, COR_BRILHO);
                 }
             }
 

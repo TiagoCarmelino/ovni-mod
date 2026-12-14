@@ -1,13 +1,13 @@
 # OVNI – O Observador (NeoForge 1.21.1)
 
-Um disco gigante de 70 blocos de diâmetro desce das nuvens à noite. O casco é de metal grafite escuro e gasto, com a borda serrilhada de lâminas e placas, poucas luzinhas âmbar fracas, seis anéis de propulsor e uma abertura circular embaixo. Ele fica no céu **observando você** e chega mais perto enquanto você não olha.
+Um disco gigante de 200 blocos de diâmetro desce das nuvens à noite. O casco é de metal grafite escuro e gasto, com a borda serrilhada de lâminas e placas, poucas luzinhas âmbar fracas, seis anéis de propulsor e uma abertura circular embaixo. Ele fica no céu **observando você** e chega mais perto enquanto você não olha.
 Se você encarar por alguns segundos ou tentar chegar perto, ele carrega por um instante (os propulsores e o núcleo ficam mais fortes, o zumbido sobe e o casco inclina), dispara pro alto em diagonal deixando um rastro de luz e some no céu com um brilhinho de quatro pontas e um "ting" cristalino.
 Enquanto ele está lá, **as sombras ganham vida**:
 
 - **Escuridão**: pulsos do efeito Escuridão.
 - **Luzes que apagam**: tochas e lanternas em volta se apagam e ficam no lugar, só que apagadas, soltando fumaça. Para reacender, clique com o botão direito usando um isqueiro ou uma tocha. Quebrar uma tocha apagada devolve a tocha normal.
 - **Figuras de sombra**: aparecem no escuro, atrás de você, e ficam encarando. Se você olha, elas se desfazem em fumaça. Se você **não** olha, elas vão chegando mais perto... e quando estão perto você ouve um coração batendo. Se uma chegar colada em você, ela te dá um susto.
-- **Feixe**. De vez em quando, o núcleo se acende e projeta uma coluna branco-azulada, da largura da abertura, até o terreno. Blocos de luz invisíveis iluminam a coluna e um círculo de 20 blocos de diâmetro no chão. A iluminação some quando o feixe termina.
+- **Feixe**. De vez em quando, o núcleo se acende e projeta uma coluna branco-azulada, da largura da abertura, até o terreno. Blocos de luz invisíveis iluminam a coluna e um círculo de ~49 blocos de diâmetro no chão. A iluminação some quando o feixe termina.
 
 Ele também deixa **provas** de que passou:
 
@@ -43,6 +43,7 @@ Num mundo com cheats ligados:
 /ovni zerar          -> apaga a espera e o sorteio salvos no mundo
 /ovni marca          -> cria a marca do feixe no chão onde você está (com ou sem desenho, pela chance)
 /ovni marca desenho  -> a marca sempre com desenho (/ovni marca simples: sempre sem)
+/ovni perto          -> (teste) a nave para bem em cima de você, a 90 blocos, por ~60 s sem fugir
 ```
 
 `invocar`, `sombra`, `luzes` e `feixe` aceitam um jogador no final, por exemplo `/ovni invocar Tiago`. Só existe um OVNI por vez: `invocar` falha se já houver outro observando alguém.
@@ -76,8 +77,8 @@ Também dá pra mudar dentro do jogo: **Mods → OVNI → Config**.
 | `segundosForaDaSuperficie` | 30 | Se o observado entra numa caverna, quanto tempo a nave espera antes de ir embora |
 | `maximoSombrasTotal` | 3 | Máximo de sombras ao mesmo tempo somando o observado e quem está a até 64 blocos dele |
 | `duracaoSegundos` | 90 | Quanto tempo ele fica observando |
-| `distanciaObservacao` | 70 | Distância horizontal inicial da nave |
-| `alturaObservacao` | 50 | Altura em relação ao jogador, com ajuste para passar acima do terreno |
+| `distanciaObservacao` | 140 | Distância horizontal inicial da nave (nunca além da distância de visão do servidor menos um chunk) |
+| `alturaObservacao` | 90 | Altura em relação ao jogador, com ajuste para passar acima do terreno |
 | `descerDasNuvens` | sim | Ele aparece nas nuvens e desce devagar, com som grave |
 | `chegarMaisPerto` | sim | Enquanto você não encara, ele vem chegando mais perto |
 | `segundosAteFugir` | 3 | Quanto tempo encarando até ele fugir |
@@ -89,7 +90,7 @@ Também dá pra mudar dentro do jogo: **Mods → OVNI → Config**.
 | `abducaoAnimais` | cow, sheep, pig, chicken, horse | Quais animais podem ser levados. Só vale o Minecraft vanilla: nomes de outros mods são ignorados |
 | `marcasNoChao` | sim | Deixa um círculo queimado onde o feixe bateu, quando a nave vai embora |
 | `chanceDesenho` | 30% | Chance de a marca ter um desenho geométrico |
-| `raioDaMarca` | 5 | Raio da marca em blocos (5 = círculo de ~11 blocos) |
+| `raioDaMarca` | 12 | Raio da marca em blocos (12 = círculo de ~25 blocos) |
 
 Ele só aparece sozinho no Overworld e à noite, para um jogador sorteado entre os que estão na superfície. Dentro de casa ou debaixo de árvore conta; caverna e mina, não. Se o sorteio da noite cair, ele vem num momento aleatório daquela noite; se ninguém estiver na superfície, tenta de novo a cada minuto. Todos os jogadores veem a nave, mas ela observa só o escolhido. As sombras podem aparecer para quem estiver a até 64 blocos dele, e a neblina e a vinheta chegam mais fracas para esses jogadores (`efeitosParaOGrupo` em `ovni-client.toml`, padrão 0,4). Os comandos funcionam sempre.
 

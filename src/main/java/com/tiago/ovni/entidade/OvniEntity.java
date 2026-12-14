@@ -9,6 +9,9 @@ import com.tiago.ovni.evento.Luzes;
 import com.tiago.ovni.evento.MarcasNoChao;
 import com.tiago.ovni.evento.Sombras;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
+import net.minecraft.server.players.PlayerList;
+import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
@@ -93,10 +96,22 @@ public class OvniEntity extends Mob {
     private static final int DURACAO_CHEGADA = 100;
     /** Altura das nuvens no Overworld. */
     private static final double ALTURA_NUVENS = 192.0;
-    private static final double FOLGA_DO_CASCO = 8.0;
+    /** Espaço livre entre o terreno mais alto sob o disco e as pontas das estruturas penduradas. */
+    private static final double FOLGA_DO_CASCO = 10.0;
     private static final double MARGEM_TERRENO = 3.0;
     /** Quanto ele se aproxima por tick enquanto não é encarado (blocos). ~19 blocos em 40 s. */
     private static final double PASSO_APROXIMACAO = 0.008;
+    /**
+     * Ele nunca chega mais perto que isto (na horizontal), para o disco caber inteiro na tela:
+     * a borda mais próxima fica ~20 blocos antes de passar por cima do jogador.
+     */
+    private static final double DISTANCIA_MINIMA = FormaOvni.RAIO_MAXIMO + 20.0;
+    /** Espaçamento dos blocos de luz no chão, sob o feixe. */
+    private static final int PASSO_LUZ_NO_CHAO = 3;
+    /** Parte horizontal da fuga (em relação à vertical), quando o servidor não limita. */
+    private static final double FUGA_HORIZONTAL = 0.25;
+    /** Quanto tempo o /ovni perto fica parado em cima do jogador, sem fugir (~60 s). */
+    public static final int DURACAO_PERTO = 1200;
 
     private int estado = OBSERVANDO;
     private double angulo;
@@ -136,6 +151,9 @@ public class OvniEntity extends Mob {
     private double xUltimaLeitura;
     private double zUltimaLeitura;
     private int proximaLeitura;
+    /** Modo do /ovni perto: quantos ticks ainda fica parado em cima do jogador (0 = encontro normal). */
+    private int ticksPerto;
+    private Vec3 posicaoPerto = Vec3.ZERO;
 
     public OvniEntity(EntityType<? extends OvniEntity> tipo, Level level) {
         super(tipo, level);
@@ -222,7 +240,7 @@ public class OvniEntity extends Mob {
         if (OvniConfig.DESCER_DAS_NUVENS.get() && alvo.level() instanceof ServerLevel level) {
             this.ticksChegada = 0;
             // Em mundos baixos, começar nas nuvens pode colocar a nave além do alcance do encontro.
-            double tetoDaChegada = alvo.getY() + 145.0;
+            double tetoDaChegada = alvo.getY() + OvniConfig.ALTURA.get() + 60.0;
             this.yInicio = Math.max(pos.y, Math.min(Math.max(ALTURA_NUVENS + 8.0, pos.y + 50.0), tetoDaChegada));
             this.entityData.set(DATA_CHEGANDO, true);
             this.moveTo(pos.x, this.yInicio, pos.z, 0.0F, 0.0F);
@@ -234,6 +252,34 @@ public class OvniEntity extends Mob {
         } else {
             this.moveTo(pos.x, pos.y, pos.z, 0.0F, 0.0F);
         }
+    }
+
+    /**
+     * Só para testes (/ovni perto): a nave já aparece parada bem em cima do jogador, a {@code alturaObservacao}
+     * blocos acima dele (ou mais, se o terreno sob o disco for alto), e fica ali sem fugir por
+     * {@code ticks}. Não se aproxima, não foge ao ser encarada nem com o jogador embaixo; o feixe, os efeitos
+     * e as sombras continuam. No fim, vai embora com a fuga normal.
+     */
+    public void ficarPerto(ServerPlayer alvo, int ticks) {
+        this.entityData.set(DATA_ALVO, Optional.of(alvo.getUUID()));
+        this.entityData.set(DATA_OBSERVANDO, true);
+        this.entityData.set(DATA_CHEGANDO, false);
+        this.estado = OBSERVANDO;
+        this.ticksChegada = DURACAO_CHEGADA;
+        this.ticksPerto = Math.max(1, ticks);
+        this.chaoSobCasco = lerTerrenoDoCasco(alvo.getX(), alvo.getZ());
+        double y = Math.max(alvo.getY() + OvniConfig.ALTURA.get(), this.chaoSobCasco + FOLGA_DO_CASCO);
+        this.posicaoPerto = new Vec3(alvo.getX(), y, alvo.getZ());
+        this.moveTo(this.posicaoPerto.x, this.posicaoPerto.y, this.posicaoPerto.z, 0.0F, 0.0F);
+        if (alvo.level() instanceof ServerLevel level) {
+            Visao.somNaDirecao(level, alvo, this.posicaoPerto, ModSons.POUSO.get(), 1.0F, 0.5F);
+            Visao.somNaDirecao(level, alvo, this.posicaoPerto, ModSons.POUSO_ECO.get(), 1.0F, 0.5F);
+        }
+    }
+
+    /** Se está no modo do /ovni perto (parada em cima do jogador). Para os testes. */
+    public boolean paradaPerto() {
+        return this.ticksPerto > 0;
     }
 
     /** Se este OVNI está observando este jogador agora. Funciona no servidor e no cliente. */
@@ -276,8 +322,10 @@ public class OvniEntity extends Mob {
         int x = this.getBlockX();
         int z = this.getBlockZ();
         BlockPos centro = new BlockPos(x, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z);
+        // Lugares novos só a partir de ~1,2 raio de marca do anterior, para as marcas não virarem uma mancha só.
+        double separacao = Math.max(6.0, OvniConfig.RAIO_MARCA.get() * 1.2);
         for (BlockPos p : this.ondeOFeixeBateu) {
-            if (p.distSqr(centro) < 6.0 * 6.0) return;
+            if (p.distSqr(centro) < separacao * separacao) return;
         }
         this.ondeOFeixeBateu.add(centro);
         if (this.ondeOFeixeBateu.size() > 3) this.ondeOFeixeBateu.remove(0);
@@ -302,6 +350,8 @@ public class OvniEntity extends Mob {
 
     private Vec3 posicaoHorizontalDesejada(Player alvo) {
         double dist = OvniConfig.DISTANCIA.get() - this.aproximacao;
+        // Nunca além do que o servidor rastreia e simula: lá a nave sumiria da tela ou ficaria parada.
+        if (alvo.level() instanceof ServerLevel level) dist = Math.min(dist, limiteHorizontal(level));
         double x = alvo.getX() + Math.cos(this.angulo) * dist;
         double z = alvo.getZ() + Math.sin(this.angulo) * dist;
         return new Vec3(x, 0.0, z);
@@ -318,21 +368,58 @@ public class OvniEntity extends Mob {
         return Math.max(alvo.getY() + OvniConfig.ALTURA.get(), this.chaoSobCasco + FOLGA_DO_CASCO);
     }
 
-    /** Percorre as colunas sob todo o disco, lâminas incluídas, com uma margem para o movimento. */
+    /**
+     * Distância horizontal até onde a nave continua rastreada pelos clientes e ativa no servidor: a menor
+     * entre a distância de visão e a de simulação do servidor, menos um chunk (144 blocos com 10 chunks).
+     * Sem limite quando o servidor não define essas distâncias (o servidor dos testes automáticos).
+     */
+    private static double limiteHorizontal(ServerLevel level) {
+        PlayerList jogadores = level.getServer().getPlayerList();
+        int visao = jogadores.getViewDistance();
+        int simulacao = jogadores.getSimulationDistance();
+        int chunks = Math.min(visao > 0 ? visao : Integer.MAX_VALUE, simulacao > 0 ? simulacao : Integer.MAX_VALUE);
+        return chunks == Integer.MAX_VALUE ? Double.MAX_VALUE : Math.max(1, chunks - 1) * 16.0;
+    }
+
+    /** Até que distância (3D) do observado o encontro continua; além disso ela "perdeu o alvo". */
+    private static double alcanceDoEncontro() {
+        return Math.hypot(OvniConfig.DISTANCIA.get(), OvniConfig.ALTURA.get() + 150.0) + 60.0;
+    }
+
+    /**
+     * Percorre as colunas sob todo o disco, lâminas incluídas, com uma margem para o movimento
+     * (~33 mil colunas). Lê o mapa de alturas chunk por chunk; chunks não carregados ficam de fora.
+     */
     private int lerTerrenoDoCasco(double x, double z) {
         Level level = this.level();
         int chao = level.getMinBuildHeight();
         double raio = FormaOvni.RAIO_MAXIMO + MARGEM_TERRENO;
-        int maxZ = Mth.floor(z + raio);
-        for (int blocoZ = Mth.floor(z - raio); blocoZ <= maxZ; blocoZ++) {
-            // Distância da fileira de blocos até o centro, no ponto mais próximo dela.
-            double dz = Mth.clamp(z, blocoZ, blocoZ + 1.0) - z;
-            double resto = raio * raio - dz * dz;
-            if (resto < 0.0) continue;
-            double largura = Math.sqrt(resto);
-            int maxX = Mth.floor(x + largura);
-            for (int blocoX = Mth.floor(x - largura); blocoX <= maxX; blocoX++) {
-                chao = Math.max(chao, level.getHeight(Heightmap.Types.MOTION_BLOCKING, blocoX, blocoZ));
+        int cx0 = SectionPos.blockToSectionCoord(Mth.floor(x - raio));
+        int cx1 = SectionPos.blockToSectionCoord(Mth.floor(x + raio));
+        int cz0 = SectionPos.blockToSectionCoord(Mth.floor(z - raio));
+        int cz1 = SectionPos.blockToSectionCoord(Mth.floor(z + raio));
+        for (int cz = cz0; cz <= cz1; cz++) {
+            for (int cx = cx0; cx <= cx1; cx++) {
+                int bx0 = SectionPos.sectionToBlockCoord(cx);
+                int bz0 = SectionPos.sectionToBlockCoord(cz);
+                // Pula o chunk inteiro se nenhum ponto dele fica dentro do círculo.
+                double px = Mth.clamp(x, bx0, bx0 + 16.0) - x;
+                double pz = Mth.clamp(z, bz0, bz0 + 16.0) - z;
+                if (px * px + pz * pz > raio * raio) continue;
+                ChunkAccess chunk = level.getChunkSource().getChunkNow(cx, cz);
+                if (chunk == null) continue;
+                for (int blocoZ = Math.max(bz0, Mth.floor(z - raio)); blocoZ <= Math.min(bz0 + 15, Mth.floor(z + raio)); blocoZ++) {
+                    // Distância da fileira de blocos até o centro, no ponto mais próximo dela.
+                    double dz = Mth.clamp(z, blocoZ, blocoZ + 1.0) - z;
+                    double resto = raio * raio - dz * dz;
+                    if (resto < 0.0) continue;
+                    double largura = Math.sqrt(resto);
+                    int maxX = Math.min(bx0 + 15, Mth.floor(x + largura));
+                    for (int blocoX = Math.max(bx0, Mth.floor(x - largura)); blocoX <= maxX; blocoX++) {
+                        // Igual a Level.getHeight (topo + 1), sem procurar o chunk de novo a cada coluna.
+                        chao = Math.max(chao, chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, blocoX & 15, blocoZ & 15) + 1);
+                    }
+                }
             }
         }
         return chao;
@@ -345,10 +432,13 @@ public class OvniEntity extends Mob {
                 ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, alvo)).getType() == HitResult.Type.MISS;
     }
 
-    /** Até quantos blocos ele pode se aproximar, sem chegar perto a ponto de fugir sozinho. */
+    /**
+     * Até quantos blocos ele pode se aproximar, sem chegar perto a ponto de fugir sozinho nem a ponto de a
+     * borda passar por cima do jogador (aí o disco não cabe mais inteiro na tela).
+     */
     private double aproximacaoMaxima() {
         double dist = OvniConfig.DISTANCIA.get();
-        double minimo = Math.max(OvniConfig.DISTANCIA_FUGA.get() + 8.0, dist * 0.55);
+        double minimo = Math.max(Math.max(OvniConfig.DISTANCIA_FUGA.get() + 8.0, dist * 0.55), DISTANCIA_MINIMA);
         return Math.max(0.0, dist - minimo);
     }
 
@@ -375,7 +465,7 @@ public class OvniEntity extends Mob {
         // Perdeu o alvo (saiu do jogo ou do mundo, morreu, virou espectador, ficou longe demais):
         // os outros jogadores podem estar vendo a nave, então ela vai embora com a fuga normal.
         if (!(alvo instanceof ServerPlayer jogador) || !jogador.isAlive() || jogador.isSpectator()
-                || this.distanceToSqr(jogador) > 200.0 * 200.0) {
+                || this.distanceToSqr(jogador) > alcanceDoEncontro() * alcanceDoEncontro()) {
             comecarFuga(level, alvo);
             return;
         }
@@ -384,12 +474,18 @@ public class OvniEntity extends Mob {
     }
 
     private void tickObservando(ServerLevel level, ServerPlayer alvo) {
+        // /ovni perto: parada em cima do jogador até o tempo acabar, depois a fuga normal.
+        boolean perto = this.ticksPerto > 0;
+        if (perto && --this.ticksPerto <= 0) {
+            comecarFuga(level, alvo);
+            return;
+        }
         boolean descendo = this.ticksChegada < DURACAO_CHEGADA;
 
         // Entrou numa caverna ou mina: a nave fica parada esperando. Se ele não voltar, ela vai embora.
         boolean foraDaSuperficie = !EventosOvni.naSuperficie(alvo);
         if (foraDaSuperficie) {
-            if (++this.ticksForaDaSuperficie >= OvniConfig.SEGUNDOS_FORA_DA_SUPERFICIE.get() * 20) {
+            if (++this.ticksForaDaSuperficie >= OvniConfig.SEGUNDOS_FORA_DA_SUPERFICIE.get() * 20 && !perto) {
                 comecarFuga(level, alvo);
                 return;
             }
@@ -397,8 +493,8 @@ public class OvniEntity extends Mob {
             this.ticksForaDaSuperficie = 0;
         }
 
-        // O jogador está encarando? (Durante a descida não conta: é a entrada dele.)
-        boolean encarado = !descendo && encaradoPor(alvo);
+        // O jogador está encarando? (Durante a descida não conta: é a entrada dele. Parada perto, também não.)
+        boolean encarado = !descendo && !perto && encaradoPor(alvo);
         if (encarado) {
             this.ticksVisto++;
         } else if (this.ticksVisto > 0) {
@@ -406,10 +502,21 @@ public class OvniEntity extends Mob {
         }
 
         // Enquanto ninguém olha, ele vem chegando mais perto, devagar
-        if (!descendo && !encarado && !foraDaSuperficie && OvniConfig.CHEGAR_PERTO.get()) {
+        if (!descendo && !perto && !encarado && !foraDaSuperficie && OvniConfig.CHEGAR_PERTO.get()) {
             this.aproximacao = Math.min(aproximacaoMaxima(), this.aproximacao + PASSO_APROXIMACAO);
         }
 
+        if (perto) {
+            this.setPos(this.posicaoPerto.x, this.posicaoPerto.y, this.posicaoPerto.z);
+            this.setDeltaMovement(Vec3.ZERO);
+        } else if (moverObservando(level, alvo, descendo)) {
+            return;
+        }
+        tickEfeitos(level, alvo, descendo, foraDaSuperficie);
+    }
+
+    /** Segue o observado de longe (ou desce das nuvens). Verdadeiro se começou a fuga. */
+    private boolean moverObservando(ServerLevel level, ServerPlayer alvo, boolean descendo) {
         Vec3 destino = posicaoHorizontalDesejada(alvo);
         double x = descendo ? destino.x : Mth.lerp(0.03, this.getX(), destino.x);
         double z = descendo ? destino.z : Mth.lerp(0.03, this.getZ(), destino.z);
@@ -445,9 +552,13 @@ public class OvniEntity extends Mob {
                 || distHorizontal < OvniConfig.DISTANCIA_FUGA.get()
                 || this.tickCount > OvniConfig.DURACAO.get() * 20) {
             comecarFuga(level, alvo);
-            return;
+            return true;
         }
+        return false;
+    }
 
+    /** Sons, feixe, efeitos e sombras enquanto observa. */
+    private void tickEfeitos(ServerLevel level, ServerPlayer alvo, boolean descendo, boolean foraDaSuperficie) {
         // Zumbido grave e alto vindo da direção dele: duas camadas no tom mais grave possível
         if (--this.proximoZumbido <= 0) {
             this.proximoZumbido = 60 + this.random.nextInt(50);
@@ -527,8 +638,8 @@ public class OvniEntity extends Mob {
         List<BlockPos> pontos = new ArrayList<>();
         BlockPos.MutableBlockPos coluna = new BlockPos.MutableBlockPos();
         int alcance = Mth.ceil(raio);
-        for (int dz = -alcance; dz <= alcance; dz += 2) {
-            for (int dx = -alcance; dx <= alcance; dx += 2) {
+        for (int dz = -alcance; dz <= alcance; dz += PASSO_LUZ_NO_CHAO) {
+            for (int dx = -alcance; dx <= alcance; dx += PASSO_LUZ_NO_CHAO) {
                 double rx = x + dx + 0.5 - this.getX();
                 double rz = z + dz + 0.5 - this.getZ();
                 if (rx * rx + rz * rz > raio * raio || !level.isLoaded(coluna.set(x + dx, this.getBlockY(), z + dz))) {
@@ -586,9 +697,24 @@ public class OvniEntity extends Mob {
         if (alvo != null) longe = new Vec3(this.getX() - alvo.getX(), 0.0, this.getZ() - alvo.getZ());
         longe = longe.lengthSqr() > 1.0E-4 ? longe.normalize() : new Vec3(1.0, 0.0, 0.0);
         // Diagonal bem inclinada para cima: a nave continua rastreada pelo cliente até sumir.
-        this.direcaoFuga = longe.scale(0.36).add(0.0, 1.0, 0.0).normalize();
+        this.direcaoFuga = longe.scale(parteHorizontalDaFuga(level, alvo)).add(0.0, 1.0, 0.0).normalize();
         this.entityData.set(DATA_RUMO_FUGA, (float) Math.atan2(longe.z, longe.x));
         this.entityData.set(DATA_FASE, FASE_CARREGANDO);
+    }
+
+    /**
+     * Quanto a fuga anda na horizontal para cada bloco na vertical. No máximo {@link #FUGA_HORIZONTAL}, e menos
+     * se a nave fosse sair do alcance de rastreio e de simulação do servidor ({@link #limiteHorizontal}) antes de
+     * sumir: lá o cliente a perderia no meio do caminho e o servidor a deixaria parada. Com 10 chunks e a nave a
+     * 140 blocos, ela sobe quase reto.
+     */
+    private double parteHorizontalDaFuga(ServerLevel level, @Nullable Player alvo) {
+        double limite = limiteHorizontal(level);
+        if (alvo == null || limite == Double.MAX_VALUE) return FUGA_HORIZONTAL;
+        double sobra = limite - Math.hypot(this.getX() - alvo.getX(), this.getZ() - alvo.getZ());
+        // Fração horizontal do caminho: k / sqrt(1 + k²) vezes DISTANCIA_SUMIR tem de caber na sobra.
+        double s = Mth.clamp(sobra / DISTANCIA_SUMIR, 0.0, 0.99);
+        return Math.min(FUGA_HORIZONTAL, s / Math.sqrt(1.0 - s * s));
     }
 
     private void tickCarga(ServerLevel level, @Nullable Player alvo) {
@@ -602,7 +728,8 @@ public class OvniEntity extends Mob {
                 Visao.somNaDirecao(level, alvo, this.position(), ModSons.MOTOR.get(), 0.6F + 0.4F * t, 0.5F + 1.1F * t);
             }
         }
-        this.setPos(this.getX(), this.getY() + 0.02 + 0.06 * t, this.getZ());
+        // Sobe devagar, proporcional ao tamanho (~3 blocos em 1,5 s).
+        this.setPos(this.getX(), this.getY() + (0.02 + 0.06 * t) * FormaOvni.ESCALA, this.getZ());
         this.setDeltaMovement(Vec3.ZERO);
 
         if (++this.ticksCarga >= DURACAO_CARGA) {
@@ -653,12 +780,12 @@ public class OvniEntity extends Mob {
     // ---------- Desenho: ele é enorme, não pode sumir por culling ----------
 
     /**
-     * Inclui a inclinação do casco na carga (as pontas sobem ou descem ~7 blocos) e a coluna
+     * Inclui a inclinação do casco na carga (as pontas sobem ou descem ~17 blocos) e a coluna
      * inteira, mesmo quando só o chão está na tela.
      */
     @Override
     public AABB getBoundingBoxForCulling() {
-        AABB casco = this.getBoundingBox().inflate(1.0, 8.0, 1.0);
+        AABB casco = this.getBoundingBox().inflate(1.0, FormaOvni.RAIO_MAXIMO * 0.18 + 2.0, 1.0);
         return soltandoFeixe() ? casco.setMinY(Math.min(casco.minY, chaoDoFeixe())) : casco;
     }
 

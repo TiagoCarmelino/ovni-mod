@@ -60,9 +60,9 @@ public final class EfeitosCliente {
     private static final float[] COR_ANTES = new float[3];
     private static final float[] COR_DEPOIS = new float[3];
 
-    /** Distância horizontal até o centro da nave em que o escuro começa e em que fica no máximo. */
-    private static final double ESCURO_COMECA = 42.0;
-    private static final double ESCURO_MAXIMO = 18.0;
+    /** Distância horizontal até o centro da nave em que o escuro começa e em que fica no máximo (acompanham o raio). */
+    private static final double ESCURO_COMECA = FormaOvni.RAIO * 1.2;
+    private static final double ESCURO_MAXIMO = FormaOvni.RAIO * 0.5;
 
     private EfeitosCliente() {}
 

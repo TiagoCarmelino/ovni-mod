@@ -55,12 +55,14 @@ public final class OvniConfig {
             .defineInRange("duracaoSegundos", 90, 10, 1200);
 
     public static final ModConfigSpec.IntValue DISTANCIA = B
-            .comment("Distância horizontal (blocos) de onde ele observa o jogador")
-            .defineInRange("distanciaObservacao", 70, 24, 120);
+            .comment("Distância horizontal (blocos) de onde ele observa o jogador. A nave tem 200 blocos de diâmetro;",
+                    "com 140 ela aparece gigante, mas inteira na tela. Nunca passa da distância de visão do servidor",
+                    "(menos um chunk): com 10 chunks, até 144 blocos.")
+            .defineInRange("distanciaObservacao", 140, 24, 250);
 
     public static final ModConfigSpec.IntValue ALTURA = B
-            .comment("Altura (blocos) acima do jogador onde ele fica")
-            .defineInRange("alturaObservacao", 50, 8, 80);
+            .comment("Altura (blocos) acima do jogador onde ele fica (também a altura do /ovni perto)")
+            .defineInRange("alturaObservacao", 90, 8, 160);
 
     public static final ModConfigSpec.BooleanValue DESCER_DAS_NUVENS = B
             .comment("Quando aparece, ele desce devagar das nuvens (~5 s) com um som grave e longo, em vez de já estar lá")
@@ -156,8 +158,8 @@ public final class OvniConfig {
             .defineInRange("chanceDesenho", 30.0, 0.0, 100.0);
 
     public static final ModConfigSpec.IntValue RAIO_MARCA = B
-            .comment("Raio da marca no chão, em blocos (5 = um círculo de ~11 blocos de diâmetro)")
-            .defineInRange("raioDaMarca", 5, 3, 10);
+            .comment("Raio da marca no chão, em blocos (12 = um círculo de ~25 blocos de diâmetro; o feixe da nave cobre ~49 no chão)")
+            .defineInRange("raioDaMarca", 12, 3, 30);
 
     static { B.pop(); }
 

@@ -19,8 +19,9 @@ import org.joml.Vector3f;
 public final class OvniRenderer extends EntityRenderer<OvniEntity> {
     private static final ResourceLocation TEXTURA = OvniMod.id("textures/entity/ovni.png");
     private static final ResourceLocation BRILHO = OvniMod.id("textures/entity/ovni_brilho.png");
-    private static final RenderType CASCO = RenderType.entityCutout(TEXTURA);
-    private static final RenderType LUZES = RenderType.eyes(BRILHO);
+    // Iguais ao entityCutout e ao eyes do vanilla, com a neblina esticada para a nave caber inteira (TiposNave).
+    private static final RenderType CASCO = TiposNave.casco(TEXTURA);
+    private static final RenderType LUZES = TiposNave.luzes(BRILHO);
     /** Inclinação máxima do casco no fim da carga, em radianos (~10°). */
     private static final float INCLINACAO_CARGA = 0.17F;
 
@@ -38,13 +39,18 @@ public final class OvniRenderer extends EntityRenderer<OvniEntity> {
                        MultiBufferSource buffers, int luz) {
         boolean sombra = Shaders.passeDeSombra();
         // Passe de sombra do shader (Iris). O Bliss distorce o mapa de sombras por vértice (log da distância);
-        // as faces grandes da nave (até 23 blocos, perto do limite de 128 blocos do mapa) saíam tortas e viravam
+        // as faces grandes da nave (até ~57 blocos com a escala, perto do limite de 128 blocos do mapa) saíam tortas e viravam
         // uma sombra translúcida na neblina volumétrica, longe da nave. Por padrão a nave fica fora do passe.
         // No disparo ela fica sempre fora: a sombra varria centenas de blocos de céu em menos de 1 s.
         if (sombra && (!OvniConfig.SOMBRA_COM_SHADER.get() || entidade.fase() == OvniEntity.FASE_DISPARANDO)) return;
         float tempo = entidade.tickCount + parcial;
         boolean feixe = entidade.soltandoFeixe();
         float carga = entidade.progressoCarga(parcial);
+        Vec3 origem = entidade.getPosition(parcial);
+        if (!sombra) {
+            Vec3 camera = this.entityRenderDispatcher.camera.getPosition();
+            TiposNave.medir(origem, camera, feixe ? (float) (entidade.chaoDoFeixe() - origem.y) : 0.0F);
+        }
         // A inclinação gira em volta do centro do emissor, mantendo a saída do feixe no lugar.
         pose.pushPose();
         pose.translate(0.0F, FormaOvni.Y_EMISSOR, 0.0F);
@@ -53,7 +59,9 @@ public final class OvniRenderer extends EntityRenderer<OvniEntity> {
         // Pesado demais para girar: só um balanço lento, quase imperceptível.
         pose.mulPose(Axis.XP.rotationDegrees(0.12F * Mth.sin(tempo * 0.017F)));
         pose.mulPose(Axis.ZP.rotationDegrees(0.15F * Mth.sin(tempo * 0.012F + 1.3F)));
-        pose.translate(0.0F, -FormaOvni.Y_EMISSOR, 0.0F);
+        // A malha está nas medidas do modelo: amplia até os 200 blocos de diâmetro.
+        pose.scale(FormaOvni.ESCALA, FormaOvni.ESCALA, FormaOvni.ESCALA);
+        pose.translate(0.0F, -FormaOvni.Modelo.Y_EMISSOR, 0.0F);
         OvniModel.casco(pose.last(), buffers.getBuffer(CASCO), luz);
         // Luz não projeta sombra: as faces "eyes" nunca entram no passe de sombra.
         if (!sombra && OvniConfig.LUZES_DA_NAVE.get()) OvniModel.luzes(pose, buffers.getBuffer(LUZES), tempo, feixe, carga);
@@ -61,7 +69,6 @@ public final class OvniRenderer extends EntityRenderer<OvniEntity> {
 
         // A luz não projeta sombra no mapa de sombras do shader.
         if (feixe && !sombra) {
-            Vec3 origem = entidade.getPosition(parcial);
             float fundo = (float) (entidade.chaoDoFeixe() - origem.y);
             Vec3 camera = this.entityRenderDispatcher.camera.getPosition().subtract(origem);
             FeixeRenderer.desenhar(pose.last(), buffers, fundo, camera, tempo, Shaders.feixeCompativel());
@@ -77,7 +84,7 @@ public final class OvniRenderer extends EntityRenderer<OvniEntity> {
         return new Quaternionf().rotateAxis(angulo, Mth.sin(rumoFuga), 0.0F, -Mth.cos(rumoFuga));
     }
 
-    /** Leva um ponto do modelo (relativo à origem da nave) para onde ele fica com o casco inclinado. */
+    /** Leva um ponto da nave (em blocos do mundo, relativo à origem dela) para onde ele fica com o casco inclinado. */
     static Vec3 inclinar(OvniEntity entidade, Vec3 local, float carga) {
         Quaternionf q = inclinacao(entidade, carga);
         if (q == null) return local;

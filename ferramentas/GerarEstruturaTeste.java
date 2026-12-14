@@ -6,7 +6,8 @@ import java.nio.file.Path;
 import java.util.zip.GZIPOutputStream;
 
 /**
- * Gera a estrutura vazia (16 x 16 x 16, só ar) usada como palco pelos testes automáticos (GameTest).
+ * Gera as estruturas vazias (só ar) usadas como palco pelos testes automáticos (GameTest): "vazio"
+ * (16 x 16 x 16) e "vazio_grande" (32 x 16 x 32, para a marca no chão com o raio padrão de 12 blocos).
  * Escreve o NBT na mão, sem depender das classes do Minecraft.
  *
  *   java ferramentas/GerarEstruturaTeste.java
@@ -15,10 +16,13 @@ public class GerarEstruturaTeste {
     private static final int TAG_END = 0, TAG_INT = 3, TAG_STRING = 8, TAG_LIST = 9, TAG_COMPOUND = 10;
     /** Versão de dados do Minecraft 1.21.1. */
     private static final int DATA_VERSION = 3955;
-    private static final int LADO = 16;
-
     public static void main(String[] args) throws IOException {
-        Path saida = Path.of("src/gametest/resources/data/ovni/structure/vazio.nbt");
+        gerar("vazio", 16, 16);
+        gerar("vazio_grande", 32, 16);
+    }
+
+    private static void gerar(String nome, int lado, int altura) throws IOException {
+        Path saida = Path.of("src/gametest/resources/data/ovni/structure/" + nome + ".nbt");
         Files.createDirectories(saida.getParent());
         try (DataOutputStream out = new DataOutputStream(new GZIPOutputStream(new FileOutputStream(saida.toFile())))) {
             out.writeByte(TAG_COMPOUND);
@@ -32,9 +36,9 @@ public class GerarEstruturaTeste {
             out.writeUTF("size");
             out.writeByte(TAG_INT);
             out.writeInt(3);
-            out.writeInt(LADO);
-            out.writeInt(LADO);
-            out.writeInt(LADO);
+            out.writeInt(lado);
+            out.writeInt(altura);
+            out.writeInt(lado);
 
             out.writeByte(TAG_LIST);
             out.writeUTF("palette");

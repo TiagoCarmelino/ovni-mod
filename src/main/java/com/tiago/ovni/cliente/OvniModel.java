@@ -15,7 +15,7 @@ import java.util.function.Function;
 import java.util.function.UnaryOperator;
 
 /**
- * Malha fixa do disco, em blocos. O casco usa as oito células de {@code ovni.png} (grade 4 x 2) e as
+ * Malha fixa do disco, nas medidas de {@link FormaOvni.Modelo} (o renderizador amplia por {@link FormaOvni#ESCALA}). O casco usa as oito células de {@code ovni.png} (grade 4 x 2) e as
  * luzes, as células de {@code ovni_brilho.png} na mesma grade.
  *
  * Cada face recebe um recorte sorteado da célula, do tamanho da face em blocos
@@ -53,13 +53,13 @@ final class OvniModel {
     private static final Vec3 BAIXO = new Vec3(0, -1, 0);
     private static final Recorte INTEIRO = new Recorte(0.0F, 0.0F, 1.0F, 1.0F);
 
-    private static final double Y_VENTRE = FormaOvni.Y_VENTRE;
+    private static final double Y_VENTRE = FormaOvni.Modelo.Y_VENTRE;
     /** Fundo dos painéis rebaixados da barriga. */
     private static final double Y_PAINEL = 4.5;
     private static final double R_VENTRE = 31.5;
-    private static final double R_BORDA = FormaOvni.RAIO;
+    private static final double R_BORDA = FormaOvni.Modelo.RAIO;
     /** Faixas radiais dos painéis da barriga. */
-    private static final double[] FAIXAS = {FormaOvni.RAIO_ABERTURA, 16.1, 23.7, R_VENTRE};
+    private static final double[] FAIXAS = {FormaOvni.Modelo.RAIO_ABERTURA, 16.1, 23.7, R_VENTRE};
     private static final int SETORES = 12;
     private static final double MEIA_NERVURA = 0.9;
     private static final double MEIA_SECUNDARIA = 0.45;
@@ -81,12 +81,12 @@ final class OvniModel {
      */
     private static final double[][] PERFIL = {
             {5.0, 10.62}, {11.6, 10.0}, {12.0, 9.45}, {18.6, 9.2}, {19.0, 8.6}, {25.6, 8.3}, {26.0, 7.7},
-            {32.5, 7.3}, {R_BORDA, FormaOvni.Y_BORDA_CIMA}, {R_BORDA, FormaOvni.Y_BORDA_BAIXO}, {R_VENTRE, Y_VENTRE}};
+            {32.5, 7.3}, {R_BORDA, FormaOvni.Modelo.Y_BORDA_CIMA}, {R_BORDA, FormaOvni.Modelo.Y_BORDA_BAIXO}, {R_VENTRE, Y_VENTRE}};
     private static final int[] TEXTURAS_PERFIL = {CASCO, CHANFRO, CASCO, CHANFRO, CASCO, CHANFRO, CASCO, CHANFRO, BORDA, BORDA};
     /** Abertura central: lábio saliente, anéis concêntricos subindo para dentro do casco e o núcleo. */
     private static final double[][] ABERTURA = {
             {9.25, Y_VENTRE}, {9.25, 3.4}, {8.6, 3.4}, {8.6, 4.4}, {7.8, 4.6}, {7.2, 4.6}, {7.2, 4.3}, {6.7, 4.3},
-            {6.7, 5.0}, {6.2, 5.0}, {6.2, 6.0}, {4.1, 6.0}, {4.1, FormaOvni.Y_EMISSOR}, {FormaOvni.RAIO_NUCLEO, FormaOvni.Y_EMISSOR}};
+            {6.7, 5.0}, {6.2, 5.0}, {6.2, 6.0}, {4.1, 6.0}, {4.1, FormaOvni.Modelo.Y_EMISSOR}, {FormaOvni.Modelo.RAIO_NUCLEO, FormaOvni.Modelo.Y_EMISSOR}};
     private static final int[] TEXTURAS_ABERTURA = {CHANFRO, TUBO, CHANFRO, CHANFRO, TUBO, CHANFRO, NERVURA, CHANFRO,
             GRADE, TUBO, PAINEL, TUBO, CHANFRO};
 
@@ -143,11 +143,13 @@ final class OvniModel {
         PROPULSORES = List.copyOf(propulsores);
         List<Face> luzPropulsores = new ArrayList<>();
         List<PontoLuz> pontos = new ArrayList<>();
+        // Os pontos para a camada da tela já saem em blocos do mundo (com a ESCALA da nave).
+        float escala = FormaOvni.ESCALA;
         for (Propulsor p : propulsores) {
             luzPropulsores.addAll(p.luz());
             double raio = 0.0;
             for (Face f : p.luz()) for (Vec3 q : f.pontos()) raio = Math.max(raio, Math.hypot(q.x - p.fundo().x, q.z - p.fundo().z));
-            pontos.add(new PontoLuz(new Vec3(p.fundo().x, p.yBoca(), p.fundo().z), (float) raio));
+            pontos.add(new PontoLuz(new Vec3(p.fundo().x, p.yBoca(), p.fundo().z).scale(escala), (float) raio * escala));
         }
         LUZ_PROPULSORES = List.copyOf(luzPropulsores);
         PONTOS_DE_LUZ = List.copyOf(pontos);
@@ -190,16 +192,16 @@ final class OvniModel {
         for (Propulsor p : PROPULSORES) {
             halo(pose, vertices, p.luz(), p.fundo(), p.yBoca() - 0.05, escala, 0.7F * carga * tremor);
         }
-        halo(pose, vertices, NUCLEO, new Vec3(0, FormaOvni.Y_EMISSOR, 0), FormaOvni.Y_EMISSOR - 0.04,
+        halo(pose, vertices, NUCLEO, new Vec3(0, FormaOvni.Modelo.Y_EMISSOR, 0), FormaOvni.Modelo.Y_EMISSOR - 0.04,
                 1.0F + 0.6F * carga, 0.6F * carga * carga * tremor);
     }
 
-    /** Bocas dos seis propulsores, relativas à origem da nave (sem a inclinação). */
+    /** Bocas dos seis propulsores, em blocos do mundo, relativas à origem da nave (sem a inclinação). */
     static List<PontoLuz> pontosDeLuz() {
         return PONTOS_DE_LUZ;
     }
 
-    /** Pontos dos propulsores e do núcleo para a camada da tela, relativos à origem da nave. */
+    /** Pontos dos propulsores e do núcleo para a camada da tela, em blocos do mundo, relativos à origem da nave. */
     static List<LuzTela> luzesTela() {
         return LUZES_TELA;
     }
@@ -444,8 +446,8 @@ final class OvniModel {
     private static void abertura(List<Face> malha, List<Face> nucleo) {
         perfil(malha, ABERTURA, TEXTURAS_ABERTURA);
         // Fundo escuro do núcleo atrás do brilho, para o céu não aparecer através da luz aditiva.
-        prato(malha, circulo(Vec3.ZERO, FormaOvni.RAIO_NUCLEO, FormaOvni.Y_EMISSOR + 0.02, LADOS), PAINEL, BAIXO, null);
-        pratoLuz(nucleo, circulo(Vec3.ZERO, FormaOvni.RAIO_NUCLEO, FormaOvni.Y_EMISSOR, LADOS), LUZ_NUCLEO);
+        prato(malha, circulo(Vec3.ZERO, FormaOvni.Modelo.RAIO_NUCLEO, FormaOvni.Modelo.Y_EMISSOR + 0.02, LADOS), PAINEL, BAIXO, null);
+        pratoLuz(nucleo, circulo(Vec3.ZERO, FormaOvni.Modelo.RAIO_NUCLEO, FormaOvni.Modelo.Y_EMISSOR, LADOS), LUZ_NUCLEO);
         // Anel fino no patamar de fora e garras em volta do anel saliente.
         arco(malha, 7.38, 7.62, 0.0, VOLTA, 4.45, 4.6, TUBO, -1, NERVURA);
         for (int i = 0; i < 16; i++) {

@@ -174,8 +174,8 @@ public final class Abducao {
         level.sendParticles(ParticleTypes.END_ROD, animal.getX(), y, animal.getZ(), 24, 0.5, 0.5, 0.5, 0.06);
         level.sendParticles(ParticleTypes.ELECTRIC_SPARK, animal.getX(), y, animal.getZ(), 16, 0.6, 0.4, 0.6, 0.2);
         level.sendParticles(ParticleTypes.FLASH, animal.getX(), y, animal.getZ(), 1, 0.0, 0.0, 0.0, 0.0);
-        // Volume 4: dá para ouvir lá de baixo (~64 blocos).
-        level.playSound(null, animal.getX(), y, animal.getZ(), ModSons.ABDUCAO.get(), SoundSource.NEUTRAL, 4.0F, 1.8F);
+        // Volume 7: dá para ouvir lá de baixo (~112 blocos; a barriga fica a ~90 blocos do chão).
+        level.playSound(null, animal.getX(), y, animal.getZ(), ModSons.ABDUCAO.get(), SoundSource.NEUTRAL, 7.0F, 1.8F);
         animal.discard();
     }
 
@@ -194,7 +194,8 @@ public final class Abducao {
         animal.setNoGravity(antes.getBoolean("semGravidade"));
         animal.getPersistentData().remove(MARCA);
         animal.fallDistance = 0.0F;
-        animal.addEffect(new MobEffectInstance(MobEffects.SLOW_FALLING, 200, 0, false, false));
+        // 20 s: solto lá de cima (~100 blocos abaixo da barriga), ele ainda desce devagar até o chão.
+        animal.addEffect(new MobEffectInstance(MobEffects.SLOW_FALLING, 400, 0, false, false));
     }
 
     /**

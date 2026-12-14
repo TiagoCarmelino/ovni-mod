@@ -251,4 +251,24 @@ public final class EventosOvni {
         }
         return ovni;
     }
+
+    /**
+     * Só para testes (/ovni perto): a nave aparece parada bem em cima do jogador por ~60 s, sem fugir.
+     * Um OVNI que já observava este jogador, ou que estava indo embora, é trocado por ela. Null se outro
+     * jogador está sendo observado: continua valendo um por vez.
+     */
+    @Nullable
+    public static OvniEntity invocarPerto(ServerPlayer jogador) {
+        OvniEntity existente = ovniAtivo(jogador.server);
+        if (existente != null) {
+            if (existente.ativa() && !existente.observando(jogador)) return null;
+            existente.discard();
+        }
+        ServerLevel level = jogador.serverLevel();
+        OvniEntity ovni = ModEntidades.OVNI.get().create(level);
+        if (ovni == null) return null;
+        ovni.ficarPerto(jogador, OvniEntity.DURACAO_PERTO);
+        level.addFreshEntity(ovni);
+        return ovni;
+    }
 }

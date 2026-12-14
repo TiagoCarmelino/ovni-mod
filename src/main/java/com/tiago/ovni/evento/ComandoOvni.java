@@ -26,6 +26,7 @@ import java.util.UUID;
  *   /ovni luzes [jogador]    - apaga as luzes em volta do jogador
  *   /ovni feixe [jogador]    - o OVNI solta o feixe na hora (invoca um se não houver)
  *   /ovni embora             - manda todos os OVNIs embora (com a fuga)
+ *   /ovni perto [jogador]   - (teste) a nave aparece parada bem em cima do jogador por ~60 s, sem fugir
  *   /ovni sumir              - remove na hora todos os OVNIs e sombras
  *   /ovni status             - dia do mundo, sorteio e chance da noite, espera, OVNI ativo
  *   /ovni sortear [agora]    - força o sorteio desta noite a cair (com "agora", aparece em até 1 s)
@@ -54,6 +55,10 @@ public final class ComandoOvni {
                         .executes(c -> feixe(c.getSource(), c.getSource().getPlayerOrException()))
                         .then(Commands.argument("jogador", EntityArgument.player())
                                 .executes(c -> feixe(c.getSource(), EntityArgument.getPlayer(c, "jogador")))))
+                .then(Commands.literal("perto")
+                        .executes(c -> perto(c.getSource(), c.getSource().getPlayerOrException()))
+                        .then(Commands.argument("jogador", EntityArgument.player())
+                                .executes(c -> perto(c.getSource(), EntityArgument.getPlayer(c, "jogador")))))
                 .then(Commands.literal("status").executes(c -> status(c.getSource())))
                 .then(Commands.literal("sortear")
                         .executes(c -> sortear(c.getSource(), false))
@@ -75,6 +80,24 @@ public final class ComandoOvni {
             return 0;
         }
         fonte.sendSuccess(() -> Component.literal("O OVNI está observando " + jogador.getName().getString() + "..."), true);
+        return 1;
+    }
+
+    /**
+     * Só para testes: a nave aparece parada bem em cima do jogador, a alturaObservacao blocos (90 por padrão),
+     * e fica ~60 s sem fugir, para comparar o estilo "cobrindo o céu" com o de longe. Depois vai embora.
+     */
+    private static int perto(CommandSourceStack fonte, ServerPlayer jogador) {
+        OvniEntity ovni = EventosOvni.invocarPerto(jogador);
+        if (ovni == null) {
+            fonte.sendFailure(Component.literal(jaExiste(fonte) ? "Já há um OVNI observando outro jogador (só um por vez). Use /ovni sumir."
+                    : "Não foi possível invocar o OVNI."));
+            return 0;
+        }
+        int altura = (int) Math.round(ovni.getY() - jogador.getY());
+        int segundos = OvniEntity.DURACAO_PERTO / 20;
+        fonte.sendSuccess(() -> Component.literal("O OVNI parou em cima de " + jogador.getName().getString() + ", " + altura
+                + " blocos acima. Fica " + segundos + " s sem fugir e depois vai embora (/ovni embora antes, se quiser)."), true);
         return 1;
     }
 
@@ -134,7 +157,7 @@ public final class ComandoOvni {
             UUID alvoId = ovni.alvoId();
             ServerPlayer alvo = alvoId == null ? null : server.getPlayerList().getPlayer(alvoId);
             String nome = alvo == null ? "ninguém" : alvo.getName().getString();
-            String fase = ovni.ativa() ? "observando " + nome : "indo embora";
+            String fase = ovni.ativa() ? "observando " + nome + (ovni.paradaPerto() ? ", parada em cima pelo /ovni perto" : "") : "indo embora";
             linhas.add("OVNI ativo: sim, " + fase + " (" + ovni.level().dimension().location() + ")");
         }
 
