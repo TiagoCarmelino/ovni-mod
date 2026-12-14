@@ -64,6 +64,13 @@ public final class EfeitosCliente {
     private static final double ESCURO_COMECA = FormaOvni.RAIO * 1.2;
     private static final double ESCURO_MAXIMO = FormaOvni.RAIO * 0.5;
 
+    /** Escurecimento máximo da tela pela vinheta e pelo escuro embaixo somados, nos cantos (o meio fica claro). */
+    static final float TETO_ESCURECIMENTO = 0.35F;
+    /** Preenchimento da tela inteira embaixo da nave. */
+    private static final float ESCURO_EMBAIXO_TELA = 0.08F;
+    /** Alfa da vinheta nos cantos para o observado, antes do teto (antes era 0,85, e os cantos ficavam pretos). */
+    private static final float VINHETA_MAXIMA = 0.30F;
+
     private EfeitosCliente() {}
 
     // ------------------------------------------------------------------
@@ -268,6 +275,16 @@ public final class EfeitosCliente {
             OvniMod.LOGGER.info("[OVNI depuração] nave a {} blocos, fase {}, observando {}, feixe {}, chegando {}",
                     Math.round(jogador.distanceTo(ovni)), ovni.fase(), ovni.observando(jogador), ovni.soltandoFeixe(),
                     ovni.chegando());
+            // Tamanho aparente: largura angular do disco e quanto ele ocupa da largura da tela com o FOV do jogador.
+            double distancia = jogador.getEyePosition().distanceTo(ovni.position().add(0.0, FormaOvni.Y_EMISSOR, 0.0));
+            double meioAngulo = Math.atan(FormaOvni.RAIO_MAXIMO / Math.max(1.0, distancia));
+            int fov = mc.options.fov().get();
+            double proporcao = (double) mc.getWindow().getWidth() / Math.max(1, mc.getWindow().getHeight());
+            double meiaLargura = Math.tan(Math.toRadians(fov * 0.5)) * proporcao;
+            OvniMod.LOGGER.info("[OVNI depuração] disco de {} blocos: {}° de largura, ~{}% da largura da tela (FOV {}°, {}° na horizontal)",
+                    Math.round(FormaOvni.DIAMETRO), Math.round(Math.toDegrees(2.0 * meioAngulo)),
+                    Math.round(100.0 * Math.min(1.0, Math.tan(meioAngulo) / meiaLargura)), fov,
+                    Math.round(Math.toDegrees(2.0 * Math.atan(meiaLargura))));
         }
         if (!algum) return;
 
@@ -362,16 +379,16 @@ public final class EfeitosCliente {
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
 
-        // Embaixo da nave: a tela inteira fica só um pouco mais escura (8%; somado aos 8% da
-        // cor da neblina, o escurecimento total fica perto de 15%)
-        if (emb > 0.001F) {
-            int alfa = Math.round(emb * 0.08F * 255.0F);
-            g.fill(0, 0, largura, altura, alfa << 24 | 0x020005);
+        // Embaixo da nave: a tela inteira fica só um pouco mais escura (8%)
+        int alfaEmbaixo = Math.round(emb * ESCURO_EMBAIXO_TELA * 255.0F);
+        if (alfaEmbaixo > 0) {
+            g.fill(0, 0, largura, altura, alfaEmbaixo << 24 | 0x020005);
         }
 
-        // Vinheta do OVNI: bordas quase pretas, puxando para o roxo
-        if (obs > 0.001F) {
-            g.setColor(0.04F, 0.0F, 0.07F, Math.min(1.0F, obs * 0.85F));
+        // Vinheta do OVNI: bordas escurecidas, puxando para o roxo, com o teto de 35% somado ao escuro embaixo
+        float alfaVinheta = alfaVinheta(obs, alfaEmbaixo / 255.0F);
+        if (alfaVinheta > 0.001F) {
+            g.setColor(0.04F, 0.0F, 0.07F, alfaVinheta);
             desenharVinheta(g, 0, 0, largura, altura, 0);
         }
 
@@ -394,7 +411,18 @@ public final class EfeitosCliente {
     }
 
     /**
+     * Alfa da vinheta nos cantos (onde a textura tem alfa 1; no meio dos lados ela tem ~0,70 e no centro 0).
+     * Somada ao escuro embaixo ({@code alfaEmbaixo}), a tela nunca escurece mais que {@link #TETO_ESCURECIMENTO}:
+     * 1 - (1 - embaixo)(1 - vinheta) ≤ 0,35.
+     */
+    static float alfaVinheta(float observado, float alfaEmbaixo) {
+        float teto = 1.0F - (1.0F - TETO_ESCURECIMENTO) / (1.0F - Math.min(alfaEmbaixo, TETO_ESCURECIMENTO));
+        return Mth.clamp(Math.min(observado * VINHETA_MAXIMA, teto), 0.0F, 1.0F);
+    }
+
+    /**
      * Estica a textura da vinheta pela tela inteira (a cor vem do setColor, a textura é branca).
+     * A textura tem 512 x 512 e filtro suave ({@code vinheta.png.mcmeta}), para a borda não sair serrilhada.
      * "folga" aumenta a área em volta da tela, deslocada por (dx, dy).
      */
     private static void desenharVinheta(GuiGraphics g, int dx, int dy, int largura, int altura, int folga) {
