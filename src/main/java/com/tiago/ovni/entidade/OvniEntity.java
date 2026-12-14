@@ -4,6 +4,7 @@ import com.tiago.ovni.ModSons;
 import com.tiago.ovni.OvniConfig;
 import com.tiago.ovni.rede.BrilhoPayload;
 import net.neoforged.neoforge.network.PacketDistributor;
+import com.tiago.ovni.evento.EventosOvni;
 import com.tiago.ovni.evento.Luzes;
 import com.tiago.ovni.evento.Sombras;
 import net.minecraft.core.BlockPos;
@@ -53,6 +54,11 @@ public class OvniEntity extends Mob {
     public static final int FASE_DISPARANDO = 2;
     /** A carga antes do disparo, em ticks (~1,5 s). */
     public static final int DURACAO_CARGA = 30;
+    /**
+     * Raio do "grupo": quem estiver até aqui do jogador observado também recebe sombras (em revezamento)
+     * e uma versão mais fraca da neblina e da vinheta.
+     */
+    public static final double RAIO_GRUPO = 64.0;
     /** Distância percorrida no disparo até sumir no céu, em blocos. */
     private static final double DISTANCIA_SUMIR = 400.0;
     private static final double VELOCIDADE_MAXIMA = 45.0;
@@ -108,6 +114,10 @@ public class OvniEntity extends Mob {
     private int ticksFeixe;
     private int proximoEfeito = 200;
     private int proximaSombra = 100;
+    /** De quem é a vez de receber a próxima sombra, no grupo. */
+    private int vezDaSombra;
+    /** Há quanto tempo o observado está fora da superfície (numa caverna, por exemplo). */
+    private int ticksForaDaSuperficie;
 
     /** Descida das nuvens: ticks desde que apareceu e de que altura começou. */
     private int ticksChegada = DURACAO_CHEGADA;
@@ -176,9 +186,15 @@ public class OvniEntity extends Mob {
         return this.entityData.get(DATA_CHAO_FEIXE);
     }
 
+    /** Quem ela observa (ou observava). Funciona no servidor e no cliente. */
     @Nullable
-    private UUID alvoId() {
+    public UUID alvoId() {
         return this.entityData.get(DATA_ALVO).orElse(null);
+    }
+
+    /** Se ainda está observando alguém (falso na carga e no disparo). Funciona no servidor e no cliente. */
+    public boolean ativa() {
+        return this.entityData.get(DATA_OBSERVANDO);
     }
 
     /**
@@ -322,9 +338,11 @@ public class OvniEntity extends Mob {
             return;
         }
 
+        // Perdeu o alvo (saiu do jogo ou do mundo, morreu, virou espectador, ficou longe demais):
+        // os outros jogadores podem estar vendo a nave, então ela vai embora com a fuga normal.
         if (!(alvo instanceof ServerPlayer jogador) || !jogador.isAlive() || jogador.isSpectator()
                 || this.distanceToSqr(jogador) > 200.0 * 200.0) {
-            this.discard();
+            comecarFuga(level, alvo);
             return;
         }
 
@@ -333,6 +351,17 @@ public class OvniEntity extends Mob {
 
     private void tickObservando(ServerLevel level, ServerPlayer alvo) {
         boolean descendo = this.ticksChegada < DURACAO_CHEGADA;
+
+        // Entrou numa caverna ou mina: a nave fica parada esperando. Se ele não voltar, ela vai embora.
+        boolean foraDaSuperficie = !EventosOvni.naSuperficie(alvo);
+        if (foraDaSuperficie) {
+            if (++this.ticksForaDaSuperficie >= OvniConfig.SEGUNDOS_FORA_DA_SUPERFICIE.get() * 20) {
+                comecarFuga(level, alvo);
+                return;
+            }
+        } else {
+            this.ticksForaDaSuperficie = 0;
+        }
 
         // O jogador está encarando? (Durante a descida não conta: é a entrada dele.)
         boolean encarado = !descendo && encaradoPor(alvo);
@@ -343,7 +372,7 @@ public class OvniEntity extends Mob {
         }
 
         // Enquanto ninguém olha, ele vem chegando mais perto, devagar
-        if (!descendo && !encarado && OvniConfig.CHEGAR_PERTO.get()) {
+        if (!descendo && !encarado && !foraDaSuperficie && OvniConfig.CHEGAR_PERTO.get()) {
             this.aproximacao = Math.min(aproximacaoMaxima(), this.aproximacao + PASSO_APROXIMACAO);
         }
 
@@ -400,9 +429,12 @@ public class OvniEntity extends Mob {
             } else if (this.ticksFeixe % 4 == 0) {
                 atualizarFeixe(level);
             }
-        } else if (!descendo && --this.proximoFeixe <= 0) {
+        } else if (!descendo && !foraDaSuperficie && --this.proximoFeixe <= 0) {
             ligarFeixe(level, alvo);
         }
+
+        // Com o observado numa caverna, a nave só paira e espera: sem efeitos nem sombras novas.
+        if (foraDaSuperficie) return;
 
         // Efeitos nas sombras em volta do jogador
         if (--this.proximoEfeito <= 0) {
@@ -412,10 +444,19 @@ public class OvniEntity extends Mob {
 
         if (OvniConfig.SOMBRAS.get() && --this.proximaSombra <= 0) {
             this.proximaSombra = 120 + this.random.nextInt(200);
-            if (this.random.nextFloat() < 0.5F) {
-                Sombras.tentarInvocar(alvo, false);
-            }
+            if (this.random.nextFloat() < 0.5F) invocarSombraNoGrupo(alvo);
         }
+    }
+
+    /**
+     * As sombras revezam entre o observado e quem estiver a até {@link #RAIO_GRUPO} blocos dele, com um
+     * limite total para o grupo ({@code maximoSombrasTotal}) além do limite de cada jogador.
+     */
+    private void invocarSombraNoGrupo(ServerPlayer observado) {
+        List<ServerPlayer> grupo = EventosOvni.grupo(observado);
+        if (Sombras.contarGrupo(observado, grupo) >= OvniConfig.MAX_SOMBRAS_TOTAL.get()) return;
+        ServerPlayer vez = grupo.get(Math.floorMod(this.vezDaSombra++, grupo.size()));
+        Sombras.tentarInvocar(vez, false);
     }
 
     private void efeitoSombrio(ServerLevel level, ServerPlayer alvo) {

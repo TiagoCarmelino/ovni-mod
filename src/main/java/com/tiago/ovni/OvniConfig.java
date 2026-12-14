@@ -11,23 +11,33 @@ public final class OvniConfig {
     private static final ModConfigSpec.Builder B = new ModConfigSpec.Builder();
 
     // ---------------- Eventos ----------------
-    static { B.comment("Quando e com que frequência o OVNI aparece").push("eventos"); }
+    static { B.comment("Quando e com que frequência o OVNI aparece. Um sorteio por noite para o servidor inteiro,",
+            "no começo da noite; se cair, ele aparece num momento aleatório daquela noite. Só no Overworld.").push("eventos"); }
 
     public static final ModConfigSpec.BooleanValue ATIVO = B
             .comment("Se o OVNI pode aparecer sozinho (o comando /ovni funciona sempre)")
             .define("eventosAtivos", true);
 
-    public static final ModConfigSpec.BooleanValue APENAS_NOITE = B
-            .comment("Se o OVNI só aparece à noite (ou com o céu escuro de chuva)")
-            .define("apenasANoite", true);
+    public static final ModConfigSpec.DoubleValue CHANCE_NOITE = B
+            .comment("Chance (%) de o OVNI aparecer numa noite (um sorteio por noite para o servidor inteiro)")
+            .defineInRange("chancePorNoite", 5.0, 0.0, 100.0);
 
-    public static final ModConfigSpec.DoubleValue CHANCE = B
-            .comment("Chance (%) de o OVNI aparecer, testada uma vez por minuto para cada jogador")
-            .defineInRange("chancePorMinuto", 6.0, 0.0, 100.0);
+    public static final ModConfigSpec.DoubleValue MULTIPLICADOR_LUA_NOVA = B
+            .comment("Na lua nova, a chance da noite é multiplicada por isto (2 = dobra)")
+            .defineInRange("multiplicadorLuaNova", 2.0, 0.0, 20.0);
 
-    public static final ModConfigSpec.IntValue INTERVALO_MIN = B
-            .comment("Tempo mínimo (minutos) entre duas aparições para o mesmo jogador")
-            .defineInRange("intervaloMinimoMinutos", 15, 0, 1440);
+    public static final ModConfigSpec.IntValue DIA_MINIMO = B
+            .comment("Primeiro dia do mundo em que ele pode aparecer sozinho (dia 1 é o primeiro dia)")
+            .defineInRange("diaMinimo", 3, 1, 1000);
+
+    public static final ModConfigSpec.IntValue DIAS_DE_ESPERA = B
+            .comment("Depois de uma aparição, quantos dias seguidos ficam sem nenhuma (salvo no mundo)")
+            .defineInRange("diasDeEspera", 5, 0, 1000);
+
+    public static final ModConfigSpec.IntValue PROFUNDIDADE_SUPERFICIE = B
+            .comment("Um jogador conta como \"na superfície\" se estiver no máximo estes blocos abaixo do terreno",
+                    "naquele ponto (sem contar folhas). Dentro de casa ou debaixo de árvore conta; caverna e mina não.")
+            .defineInRange("profundidadeMaximaSuperficie", 10, 0, 64);
 
     public static final ModConfigSpec.BooleanValue MENSAGENS = B
             .comment("Mostra a mensagem 'Você sente que está sendo observado...' quando ele aparece")
@@ -66,6 +76,11 @@ public final class OvniConfig {
             .comment("Se o jogador chegar mais perto que isso (blocos, na horizontal), o OVNI foge")
             .defineInRange("distanciaFuga", 18, 4, 100);
 
+    public static final ModConfigSpec.IntValue SEGUNDOS_FORA_DA_SUPERFICIE = B
+            .comment("Se o jogador observado sair da superfície (entrar numa caverna), o OVNI espera estes segundos.",
+                    "Se ele não voltar, a nave vai embora.")
+            .defineInRange("segundosForaDaSuperficie", 30, 1, 600);
+
     public static final ModConfigSpec.BooleanValue LUZ_FEIXE = B
             .comment("O feixe ilumina o chão e a coluna com blocos de luz invisíveis e temporários")
             .define("luzDoFeixe", true);
@@ -93,12 +108,17 @@ public final class OvniConfig {
             .define("figurasDeSombra", true);
 
     public static final ModConfigSpec.IntValue MAX_SOMBRAS = B
-            .comment("Máximo de figuras de sombra ao mesmo tempo por jogador")
+            .comment("Máximo de figuras de sombra ao mesmo tempo para cada jogador")
             .defineInRange("maximoSombras", 2, 0, 8);
 
     public static final ModConfigSpec.IntValue LUZ_MAXIMA = B
             .comment("Nível de luz máximo de um lugar para uma sombra aparecer nele (0 a 15)")
             .defineInRange("luzMaximaSombra", 7, 0, 15);
+
+    public static final ModConfigSpec.IntValue MAX_SOMBRAS_TOTAL = B
+            .comment("Máximo de figuras de sombra ao mesmo tempo para o grupo inteiro (o observado e quem estiver",
+                    "a até 64 blocos dele). As sombras revezam entre os jogadores do grupo.")
+            .defineInRange("maximoSombrasTotal", 3, 0, 16);
 
     public static final ModConfigSpec.BooleanValue SUSTO = B
             .comment("Se uma sombra chegar perto demais sem você perceber, ela dá um susto (grito + cegueira rápida)")
@@ -137,6 +157,11 @@ public final class OvniConfig {
     public static final ModConfigSpec.BooleanValue ESCURO_EMBAIXO = C
             .comment("Céu e neblina ficam mais escuros quanto mais perto (embaixo) da nave você está")
             .define("escuroEmbaixo", true);
+
+    public static final ModConfigSpec.DoubleValue FORCA_GRUPO = C
+            .comment("Força da neblina e da vinheta para quem NÃO é o observado mas está a até 64 blocos dele",
+                    "(1 = igual à do observado, 0 = nada)")
+            .defineInRange("efeitosParaOGrupo", 0.4, 0.0, 1.0);
 
     public static final ModConfigSpec.EnumValue<ModoFeixe> FEIXE_COMPATIVEL = C
             .comment("Feixe preparado para shaders (Iris): núcleo mais largo e brilho externo mais discreto,",

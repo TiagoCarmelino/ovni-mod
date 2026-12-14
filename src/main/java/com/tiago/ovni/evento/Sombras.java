@@ -13,6 +13,8 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.List;
+
 /** Cuida de onde e quando as figuras de sombra aparecem. */
 public final class Sombras {
     private Sombras() {}
@@ -41,6 +43,18 @@ public final class Sombras {
     public static int contar(ServerPlayer alvo) {
         return alvo.serverLevel().getEntitiesOfClass(SombraEntity.class,
                 alvo.getBoundingBox().inflate(64.0), s -> s.eAlvo(alvo)).size();
+    }
+
+    /** Quantas sombras existem agora para os jogadores do grupo (perto do observado). */
+    public static int contarGrupo(ServerPlayer observado, List<ServerPlayer> grupo) {
+        // Cada sombra fica a até 64 blocos do seu alvo, que está a até 64 do observado.
+        return observado.serverLevel().getEntitiesOfClass(SombraEntity.class,
+                observado.getBoundingBox().inflate(128.0), s -> {
+                    for (ServerPlayer jogador : grupo) {
+                        if (s.eAlvo(jogador)) return true;
+                    }
+                    return false;
+                }).size();
     }
 
     /** Procura um lugar escuro atrás do jogador, entre min e max blocos de distância. */

@@ -16,6 +16,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Blocks;
@@ -91,15 +92,18 @@ public final class EfeitosCliente {
         float alvoChegada = 0.0F;
         float alvoEmbaixo = 0.0F;
         for (Entity e : mc.level.entitiesForRendering()) {
-            if (e instanceof OvniEntity ovni && ovni.isAlive() && ovni.observando(jogador)) {
-                alvoObservado = 1.0F;
+            if (e instanceof OvniEntity ovni && ovni.isAlive()) {
+                // Força total para o observado; mais fraca para quem está a até 64 blocos dele
+                float peso = pesoDoGrupo(mc, jogador, ovni);
+                if (peso <= 0.0F || peso < alvoObservado) continue;
+                alvoObservado = peso;
                 distanciaOvni = jogador.distanceTo(ovni);
-                if (ovni.soltandoFeixe()) alvoFeixe = 1.0F;
-                if (ovni.chegando()) alvoChegada = 1.0F;
+                alvoFeixe = ovni.soltandoFeixe() ? peso : 0.0F;
+                alvoChegada = ovni.chegando() ? peso : 0.0F;
                 double dx = ovni.getX() - jogador.getX();
                 double dz = ovni.getZ() - jogador.getZ();
                 double h = Math.sqrt(dx * dx + dz * dz);
-                alvoEmbaixo = (float) Mth.clamp((ESCURO_COMECA - h) / (ESCURO_COMECA - ESCURO_MAXIMO), 0.0, 1.0);
+                alvoEmbaixo = peso * (float) Mth.clamp((ESCURO_COMECA - h) / (ESCURO_COMECA - ESCURO_MAXIMO), 0.0, 1.0);
             } else if (e instanceof SombraEntity s && s.isAlive()) {
                 double d = jogador.distanceTo(s);
                 if (d < RAIO_SOMBRA) {
@@ -119,6 +123,20 @@ public final class EfeitosCliente {
         chegada = aproximar(chegada, alvoChegada, 0.05F, 0.035F);
         // O escuro acompanha a nave chegando perto, devagar (~2,5 s de 0 a 1)
         embaixo = aproximar(embaixo, alvoEmbaixo, 0.02F, 0.02F);
+    }
+
+    /**
+     * Quanto os efeitos desta nave valem para o jogador: 1 se ele é o observado,
+     * {@code efeitosParaOGrupo} se o observado está a até 64 blocos dele, 0 caso contrário.
+     */
+    private static float pesoDoGrupo(Minecraft mc, LocalPlayer jogador, OvniEntity ovni) {
+        if (!ovni.ativa()) return 0.0F;
+        if (ovni.observando(jogador)) return 1.0F;
+        java.util.UUID id = ovni.alvoId();
+        if (id == null) return 0.0F;
+        Player alvo = mc.level.getPlayerByUUID(id);
+        if (alvo == null || alvo.distanceToSqr(jogador) > OvniEntity.RAIO_GRUPO * OvniEntity.RAIO_GRUPO) return 0.0F;
+        return OvniConfig.FORCA_GRUPO.get().floatValue();
     }
 
     private static float chegada(float partialTick) {

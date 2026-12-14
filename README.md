@@ -32,9 +32,13 @@ Num mundo com cheats ligados:
 /ovni feixe          -> o OVNI solta o feixe na hora (invoca um se não houver)
 /ovni embora         -> manda o OVNI embora
 /ovni sumir          -> remove tudo na hora e restaura as luzes
+/ovni status         -> dia do mundo, sorteio e chance da noite, espera e OVNI ativo
+/ovni sortear        -> força o sorteio desta noite a cair (a nave vem num momento aleatório da noite)
+/ovni sortear agora  -> força o sorteio e a nave vem em até 1 s
+/ovni zerar          -> apaga a espera e o sorteio salvos no mundo
 ```
 
-Todos aceitam um jogador no final, por exemplo `/ovni invocar Tiago`.
+`invocar`, `sombra`, `luzes` e `feixe` aceitam um jogador no final, por exemplo `/ovni invocar Tiago`. Só existe um OVNI por vez: `invocar` falha se já houver outro observando alguém.
 
 ## Colocar no seu modpack do CurseForge
 
@@ -49,9 +53,13 @@ Também dá pra mudar dentro do jogo: **Mods → OVNI → Config**.
 
 | Opção | Padrão | O que faz |
 |---|---|---|
-| `chancePorMinuto` | 6% | Chance de aparecer, testada a cada minuto |
-| `intervaloMinimoMinutos` | 15 | Tempo mínimo entre aparições |
-| `apenasANoite` | sim | Só aparece à noite |
+| `chancePorNoite` | 5% | Chance de aparecer numa noite. É um sorteio só, para o servidor inteiro, no começo da noite |
+| `multiplicadorLuaNova` | 2 | Na lua nova, a chance é multiplicada por isto |
+| `diaMinimo` | 3 | Primeiro dia do mundo em que ele pode aparecer sozinho |
+| `diasDeEspera` | 5 | Depois de uma aparição, quantos dias ficam sem nenhuma (fica salvo no mundo) |
+| `profundidadeMaximaSuperficie` | 10 | Quantos blocos abaixo da superfície o jogador ainda conta como "na superfície" |
+| `segundosForaDaSuperficie` | 30 | Se o observado entra numa caverna, quanto tempo a nave espera antes de ir embora |
+| `maximoSombrasTotal` | 3 | Máximo de sombras ao mesmo tempo somando o observado e quem está a até 64 blocos dele |
 | `duracaoSegundos` | 90 | Quanto tempo ele fica observando |
 | `distanciaObservacao` | 70 | Distância horizontal inicial da nave |
 | `alturaObservacao` | 50 | Altura em relação ao jogador, com ajuste para passar acima do terreno |
@@ -62,7 +70,7 @@ Também dá pra mudar dentro do jogo: **Mods → OVNI → Config**.
 | `apagarLuzes`, `escuridao`, `figurasDeSombra`, `sustoDaSombra` | sim | Liga e desliga cada efeito |
 | `luzesVoltamSozinhas` | não | Se as tochas apagadas reacendem sozinhas depois de alguns segundos |
 
-Ele só aparece sozinho no Overworld, a céu aberto e à noite. O comando funciona sempre.
+Ele só aparece sozinho no Overworld e à noite, para um jogador sorteado entre os que estão na superfície. Dentro de casa ou debaixo de árvore conta; caverna e mina, não. Se o sorteio da noite cair, ele vem num momento aleatório daquela noite; se ninguém estiver na superfície, tenta de novo a cada minuto. Todos os jogadores veem a nave, mas ela observa só o escolhido. As sombras podem aparecer para quem estiver a até 64 blocos dele, e a neblina e a vinheta chegam mais fracas para esses jogadores (`efeitosParaOGrupo` em `ovni-client.toml`, padrão 0,4). Os comandos funcionam sempre.
 
 No arquivo `config/ovni-client.toml`, a opção `feixeCompativelComShaders` (`AUTOMATICO`, `LIGADO` ou `DESLIGADO`) ajusta o feixe para shaders do Iris. No automático, ela liga sozinha quando um shader pack está ativo.
 
