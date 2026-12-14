@@ -1,7 +1,7 @@
 # OVNI – O Observador (NeoForge 1.21.1)
 
 Um disco gigante de 200 blocos de diâmetro desce das nuvens à noite. O casco é de metal grafite escuro e gasto, com a borda serrilhada de lâminas e placas, poucas luzinhas âmbar fracas, seis anéis de propulsor e uma abertura circular embaixo. Ele fica no céu **observando você** e chega mais perto enquanto você não olha.
-Se você encarar por alguns segundos ou entrar embaixo do disco, ele carrega por um instante (os propulsores e o núcleo ficam mais fortes, o zumbido sobe e o casco inclina), dispara pro alto em diagonal deixando um rastro de luz e some no céu com um brilhinho de quatro pontas e um "ting" cristalino.
+Se você encarar por alguns segundos, entrar embaixo do disco ou chegar a menos de 20 blocos do casco (qualquer jogador, em qualquer direção), ele carrega por um instante (os propulsores e o núcleo ficam mais fortes, o zumbido sobe e o casco inclina), dispara pro alto em diagonal deixando um rastro de luz e some no céu com um brilhinho de quatro pontas e um "ting" cristalino.
 Enquanto ele está lá, **as sombras ganham vida**:
 
 - **Escuridão**: pulsos do efeito Escuridão, só com a nave longe (a mais de 130 blocos). Com ela perto ou em cima, nada escurece a tela além de um leve escuro uniforme.
@@ -43,7 +43,7 @@ Num mundo com cheats ligados:
 /ovni zerar          -> apaga a espera e o sorteio salvos no mundo
 /ovni marca          -> cria a marca do feixe no chão onde você está (com ou sem desenho, pela chance)
 /ovni marca desenho  -> a marca sempre com desenho (/ovni marca simples: sempre sem)
-/ovni perto          -> (teste) a nave para bem em cima de você, a 80 blocos, por ~60 s sem fugir
+/ovni perto          -> (teste) a nave para bem em cima de você, a 80 blocos, por ~60 s sem fugir; um campo de força empurra para fora quem chegar a 15 blocos do casco
 ```
 
 `invocar`, `sombra`, `luzes` e `feixe` aceitam um jogador no final, por exemplo `/ovni invocar Tiago`. Só existe um OVNI por vez: `invocar` falha se já houver outro observando alguém.

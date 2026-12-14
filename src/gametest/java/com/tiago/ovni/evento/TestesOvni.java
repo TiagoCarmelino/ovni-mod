@@ -999,7 +999,9 @@ public final class TestesOvni {
         confere(!vaca.isNoAi() && !vaca.isNoGravity() && vaca.hasEffect(MobEffects.SLOW_FALLING)
                 && !vaca.getPersistentData().contains(Abducao.MARCA), "a vaca não foi solta direito");
         h.runAfterDelay(100, () -> {
-            confere(vaca.isAlive() && !vaca.isRemoved(), "a vaca solta morreu");
+            confere(vaca.isAlive() && !vaca.isRemoved(), "a vaca solta morreu (dano: "
+                    + (vaca.getLastDamageSource() == null ? "nenhum" : vaca.getLastDamageSource().getMsgId())
+                    + ", removida: " + vaca.getRemovalReason() + ", em " + vaca.blockPosition().toShortString() + ")");
             terminar(h);
         });
     }
@@ -1115,6 +1117,140 @@ public final class TestesOvni {
                     confere(jogador.hasEffect(MobEffects.DARKNESS), "longe da nave, a Escuridão do OVNI devia continuar");
                     OvniMod.LOGGER.info("[OVNI teste] sem escuridão: nada a {} blocos e no /ovni perto; Escuridão a {} blocos",
                             Math.round(horizontal), Math.round(distanciaHorizontal(ovni, jogador)));
+                })
+                .thenExecute(() -> limpar(h))
+                .thenSucceed();
+    }
+
+    // =====================================================================
+    // 18. Qualquer jogador a menos de 20 blocos do casco (3D) faz a nave fugir
+    // =====================================================================
+
+    @GameTest(template = PALCO, skyAccess = true, batch = "ovni_18_perto_do_casco", timeoutTicks = 1000)
+    public static void qualquerJogadorPertoDoCascoFazFugir(GameTestHelper h) {
+        MinecraftServer server = preparar(h, MEIA_NOITE);
+        ServerLevel level = h.getLevel();
+        ServerPlayer observado = jogadorNoServidor(h, 8, 0, 8);
+        forcarChunks(level, observado.blockPosition(), 10);
+        observado.setXRot(90.0F); // olhando para o chão: nunca encara
+        List<OvniEntity> nave = new ArrayList<>();
+        List<ServerPlayer> outro = new ArrayList<>();
+        long[] chegou = {0L};
+
+        h.startSequence()
+                .thenWaitUntil(() -> chunksProntos(level))
+                .thenExecute(() -> confereMundoLimpo(server, "chunks prontos"))
+                .thenExecute(() -> {
+                    OvniEntity ovni = EventosOvni.invocar(observado);
+                    confere(ovni != null, "não deu para invocar o OVNI: " + descreverOvniAtivo(server));
+                    nave.add(ovni);
+                })
+                .thenWaitUntil(() -> confere(!primeira(nave).chegando(), "a nave ainda está descendo"))
+                .thenExecute(() -> {
+                    // Outro jogador (não o observado) bem embaixo do centro, mas 30 blocos abaixo do casco:
+                    // na horizontal está dentro do disco, em 3D está longe. Não foge.
+                    OvniEntity ovni = primeira(nave);
+                    ServerPlayer b = h.makeMockServerPlayerInLevel();
+                    b.setXRot(90.0F);
+                    outro.add(b);
+                    b.moveTo(ovni.getX(), ovni.getY() - b.getBbHeight() - 30.0, ovni.getZ(), 0.0F, 90.0F);
+                    confere(Math.abs(ovni.distanciaAoCasco(b) - 30.0) < 0.01, "distância ao casco devia ser 30, é " + ovni.distanciaAoCasco(b));
+                })
+                .thenExecuteFor(20, () -> confere(primeira(nave).ativa(),
+                        "a nave fugiu com o outro jogador a " + primeira(nave).distanciaAoCasco(outro.get(0)) + " blocos do casco"))
+                .thenExecute(() -> {
+                    // Ao lado da borda, na altura do casco, a 25 blocos: ainda não foge.
+                    OvniEntity ovni = primeira(nave);
+                    ServerPlayer b = outro.get(0);
+                    b.moveTo(ovni.getX() + FormaOvni.RAIO_MAXIMO + 25.0, ovni.getY() + 10.0, ovni.getZ(), 0.0F, 90.0F);
+                })
+                .thenExecuteFor(20, () -> confere(primeira(nave).ativa(), "a nave fugiu com o outro jogador a 25 blocos da borda"))
+                .thenExecute(() -> {
+                    // A 18 blocos da borda: foge na hora.
+                    OvniEntity ovni = primeira(nave);
+                    ServerPlayer b = outro.get(0);
+                    b.moveTo(ovni.getX() + FormaOvni.RAIO_MAXIMO + 18.0, ovni.getY() + 10.0, ovni.getZ(), 0.0F, 90.0F);
+                    chegou[0] = level.getGameTime();
+                })
+                .thenWaitUntil(() -> confere(!primeira(nave).ativa(), "a nave não fugiu com um jogador a 18 blocos do casco"))
+                .thenExecute(() -> {
+                    long passou = level.getGameTime() - chegou[0];
+                    OvniMod.LOGGER.info("[OVNI teste] perto do casco: fugiu {} tick(s) depois de outro jogador chegar a 18 blocos", passou);
+                    confere(passou <= 3, "a nave demorou " + passou + " ticks para fugir");
+                    confere(primeira(nave).fase() == 1 || primeira(nave).fase() == 2, "a nave não entrou na fuga normal");
+                })
+                .thenExecute(() -> limpar(h))
+                .thenSucceed();
+    }
+
+    // =====================================================================
+    // 19. /ovni perto: campo de força empurra para fora, e ninguém fica dentro do casco
+    // =====================================================================
+
+    @GameTest(template = PALCO, skyAccess = true, batch = "ovni_19_campo_de_forca", timeoutTicks = 1000)
+    public static void campoDeForcaEmpurraParaForaENinguemFicaDentro(GameTestHelper h) {
+        MinecraftServer server = preparar(h, MEIA_NOITE);
+        ServerLevel level = h.getLevel();
+        ServerPlayer observado = jogadorNoServidor(h, 8, 0, 8);
+        forcarChunks(level, observado.blockPosition(), 10);
+        List<OvniEntity> nave = new ArrayList<>();
+        List<ServerPlayer> outro = new ArrayList<>();
+        double[] menor = {Double.MAX_VALUE};
+
+        h.startSequence()
+                .thenWaitUntil(() -> chunksProntos(level))
+                .thenExecute(() -> confereMundoLimpo(server, "chunks prontos"))
+                .thenExecute(() -> {
+                    OvniEntity ovni = EventosOvni.invocarPerto(observado);
+                    confere(ovni != null, "o /ovni perto não criou a nave");
+                    nave.add(ovni);
+                    // Outro jogador voando 8 blocos abaixo da barriga, perto do centro.
+                    ServerPlayer b = h.makeMockServerPlayerInLevel();
+                    outro.add(b);
+                    b.moveTo(ovni.getX() + 20.0, ovni.getY() - b.getBbHeight() - 8.0, ovni.getZ(), 0.0F, 0.0F);
+                    b.setOnGround(false);
+                })
+                .thenIdle(1)
+                .thenExecute(() -> {
+                    ServerPlayer b = outro.get(0);
+                    Vec3 v = b.getDeltaMovement();
+                    OvniMod.LOGGER.info("[OVNI teste] campo de força: a 8 blocos, velocidade {}", v);
+                    confere(v.y < -0.08, "o campo de força devia empurrar para baixo (para fora), velocidade " + v);
+                    confere(b.hasEffect(MobEffects.SLOW_FALLING), "empurrado no ar, devia ganhar Queda Lenta");
+                })
+                // Faz o papel do cliente: o jogador anda com a velocidade que o servidor mandou.
+                .thenExecuteFor(120, () -> {
+                    OvniEntity ovni = primeira(nave);
+                    ServerPlayer b = outro.get(0);
+                    confere(ovni.ativa(), "a nave do /ovni perto fugiu por causa do campo de força");
+                    double d = ovni.distanciaAoCasco(b);
+                    confere(d > 0.0, "o jogador ficou dentro do casco");
+                    b.setPos(b.position().add(b.getDeltaMovement()));
+                })
+                .thenExecute(() -> {
+                    OvniEntity ovni = primeira(nave);
+                    double d = ovni.distanciaAoCasco(outro.get(0));
+                    OvniMod.LOGGER.info("[OVNI teste] campo de força: depois de 120 ticks, a {} blocos do casco", String.format("%.1f", d));
+                    confere(d >= OvniEntity.RAIO_CAMPO_DE_FORCA - 0.5, "o campo de força devia levar o jogador até ~15 blocos do casco, está a " + d);
+                    // Agora dentro do casco, no meio da barriga: sai no tick seguinte.
+                    outro.get(0).moveTo(ovni.getX() + 30.0, ovni.getY() + FormaOvni.ALTURA * 0.5, ovni.getZ(), 0.0F, 0.0F);
+                    confere(ovni.distanciaAoCasco(outro.get(0)) == 0.0, "o jogador devia começar dentro do casco");
+                })
+                .thenIdle(1)
+                .thenExecute(() -> {
+                    OvniEntity ovni = primeira(nave);
+                    double d = ovni.distanciaAoCasco(outro.get(0));
+                    OvniMod.LOGGER.info("[OVNI teste] campo de força: posto dentro do casco, saiu para {} blocos dele", String.format("%.1f", d));
+                    confere(d > 0.0, "o jogador continua dentro do casco");
+                    confere(ovni.ativa() && ovni.paradaPerto(), "a nave do /ovni perto não devia fugir");
+                    // O mesmo vale para o observado.
+                    observado.moveTo(ovni.getX(), ovni.getY() + 1.0, ovni.getZ(), 0.0F, 0.0F);
+                })
+                .thenIdle(1)
+                .thenExecute(() -> {
+                    double d = primeira(nave).distanciaAoCasco(observado);
+                    confere(d > 0.0, "o observado continua dentro do casco");
+                    menor[0] = d;
                 })
                 .thenExecute(() -> limpar(h))
                 .thenSucceed();

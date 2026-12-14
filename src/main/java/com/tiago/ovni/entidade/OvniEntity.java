@@ -111,6 +111,10 @@ public class OvniEntity extends Mob {
      * mod não aplica Escuridão nem Cegueira. Com o padrão (110 blocos), vale o encontro inteiro.
      */
     public static final double DISTANCIA_SEM_ESCURIDAO = FormaOvni.RAIO_MAXIMO + 30.0;
+    /** Se qualquer jogador chegar a menos disto do casco (3D), a nave foge (fora do /ovni perto). */
+    public static final double DISTANCIA_FUGA_CASCO = 20.0;
+    /** No /ovni perto, o campo de força empurra quem chegar a menos disto do casco (3D). */
+    public static final double RAIO_CAMPO_DE_FORCA = 15.0;
     /** Mínimo que o jogador anda na direção da nave até ficar embaixo do disco (veja {@link #distanciaDeFuga}). */
     private static final double MARGEM_FUGA = 10.0;
     /** Espaçamento dos blocos de luz no chão, sob o feixe. */
@@ -508,6 +512,9 @@ public class OvniEntity extends Mob {
         UUID alvoId = alvoId();
         Player alvo = alvoId == null ? null : level.getPlayerByUUID(alvoId);
 
+        // Ninguém entra na nave: tira quem estiver dentro, foge de quem chegar perto (ou empurra, no /ovni perto).
+        if (protegerCasco(level, alvo)) return;
+
         if (this.estado == CARREGANDO) {
             tickCarga(level, alvo);
             return;
@@ -743,6 +750,129 @@ public class OvniEntity extends Mob {
     /**
      * Início da ida embora: ~1,5 s de carga (luzes e zumbido sobem, o casco inclina), depois o disparo.
      */
+    // ------------------------------------------------------------------
+    // Casco: ninguém entra na nave
+    // ------------------------------------------------------------------
+
+    /**
+     * Distância 3D da caixa do jogador até o casco, que aqui é um cilindro achatado do tamanho da nave
+     * (raio {@code RAIO_MAXIMO}, até as pontas das lâminas; da ponta das estruturas penduradas ao topo).
+     * 0 se ele estiver dentro. Público para os testes.
+     */
+    public double distanciaAoCasco(Entity e) {
+        double dx = e.getX() - this.getX();
+        double dz = e.getZ() - this.getZ();
+        double fora = Math.max(0.0, Math.sqrt(dx * dx + dz * dz) - FormaOvni.RAIO_MAXIMO);
+        double baixo = this.getY();
+        double cima = this.getY() + FormaOvni.ALTURA;
+        double dy = Math.max(0.0, Math.max(baixo - (e.getY() + e.getBbHeight()), e.getY() - cima));
+        return Math.sqrt(fora * fora + dy * dy);
+    }
+
+    /**
+     * A cada tick, para cada jogador do mundo (menos espectadores): quem está dentro do casco é tirado na hora,
+     * em qualquer fase. Observando normalmente, se alguém chegar a menos de {@link #DISTANCIA_FUGA_CASCO}
+     * blocos do casco, ela foge. No /ovni perto (que não foge), o campo de força empurra quem chegar a
+     * menos de {@link #RAIO_CAMPO_DE_FORCA}. Verdadeiro se começou a fuga.
+     */
+    private boolean protegerCasco(ServerLevel level, @Nullable Player alvo) {
+        boolean observando = this.estado == OBSERVANDO;
+        boolean perto = observando && this.ticksPerto > 0;
+        boolean fugir = false;
+        for (ServerPlayer jogador : level.players()) {
+            if (jogador.isSpectator() || !jogador.isAlive()) continue;
+            double d = distanciaAoCasco(jogador);
+            if (d <= 0.0) {
+                tirarDeDentro(level, jogador);
+                d = distanciaAoCasco(jogador);
+            }
+            if (!observando) continue;
+            if (perto) {
+                if (d < RAIO_CAMPO_DE_FORCA) empurrar(level, jogador, d);
+            } else if (d < DISTANCIA_FUGA_CASCO) {
+                fugir = true;
+            }
+        }
+        if (fugir) {
+            comecarFuga(level, alvo);
+            return true;
+        }
+        return false;
+    }
+
+    /** Ponto do casco (cilindro) mais perto do centro do jogador. */
+    private Vec3 pontoDoCascoMaisPerto(Entity e) {
+        double dx = e.getX() - this.getX();
+        double dz = e.getZ() - this.getZ();
+        double h = Math.sqrt(dx * dx + dz * dz);
+        double k = h > FormaOvni.RAIO_MAXIMO ? FormaOvni.RAIO_MAXIMO / h : 1.0;
+        double y = Mth.clamp(e.getY() + e.getBbHeight() * 0.5, this.getY(), this.getY() + FormaOvni.ALTURA);
+        return new Vec3(this.getX() + dx * k, y, this.getZ() + dz * k);
+    }
+
+    /**
+     * Campo de força do /ovni perto: empurra para fora, devagar (0,08 a 0,25 bloco por tick, mais forte quanto
+     * mais perto), sem dano. No ar, Queda Lenta. Faz um som grave e solta faíscas entre o jogador e o casco.
+     */
+    private void empurrar(ServerLevel level, ServerPlayer jogador, double d) {
+        Vec3 centro = jogador.position().add(0.0, jogador.getBbHeight() * 0.5, 0.0);
+        Vec3 para = centro.subtract(pontoDoCascoMaisPerto(jogador));
+        if (para.lengthSqr() < 1.0E-6) return;
+        Vec3 fora = para.normalize();
+        double forca = 0.08 + 0.17 * (1.0 - d / RAIO_CAMPO_DE_FORCA);
+        Vec3 v = jogador.getDeltaMovement();
+        double aoLongo = v.dot(fora);
+        if (aoLongo < forca) {
+            jogador.setDeltaMovement(v.add(fora.scale(forca - aoLongo)));
+            jogador.hurtMarked = true; // manda a velocidade para o cliente, como num empurrão
+        }
+        if (!jogador.onGround()) {
+            jogador.addEffect(new MobEffectInstance(MobEffects.SLOW_FALLING, 60, 0, false, false, false));
+        }
+        if (this.tickCount % 4 == 0) {
+            Vec3 faisca = centro.subtract(fora.scale(1.5));
+            level.sendParticles(ParticleTypes.ELECTRIC_SPARK, faisca.x, faisca.y, faisca.z, 6, 0.8, 0.8, 0.8, 0.05);
+            level.sendParticles(ParticleTypes.END_ROD, faisca.x, faisca.y, faisca.z, 2, 0.6, 0.6, 0.6, 0.01);
+        }
+        if (this.tickCount % 20 == 0) {
+            level.playSound(null, jogador.getX(), jogador.getY(), jogador.getZ(), SoundEvents.BEACON_POWER_SELECT,
+                    SoundSource.HOSTILE, 0.8F, 0.5F);
+        }
+    }
+
+    /**
+     * Quem está dentro do casco sai na hora pelo caminho mais curto: por baixo, por cima ou pela borda, com
+     * uma folga. Queda Lenta se ficar no ar.
+     */
+    private void tirarDeDentro(ServerLevel level, ServerPlayer jogador) {
+        double baixo = this.getY();
+        double cima = this.getY() + FormaOvni.ALTURA;
+        double dx = jogador.getX() - this.getX();
+        double dz = jogador.getZ() - this.getZ();
+        double h = Math.sqrt(dx * dx + dz * dz);
+        double porBaixo = jogador.getY() + jogador.getBbHeight() - baixo + 2.0;
+        double porCima = cima - jogador.getY() + 2.0;
+        double pelaBorda = FormaOvni.RAIO_MAXIMO - h + 2.0;
+        double x = jogador.getX();
+        double y = jogador.getY();
+        double z = jogador.getZ();
+        if (porBaixo <= porCima && porBaixo <= pelaBorda) {
+            y = baixo - jogador.getBbHeight() - 2.0;
+        } else if (porCima <= pelaBorda) {
+            y = cima + 2.0;
+        } else {
+            double ux = h > 1.0E-3 ? dx / h : 1.0;
+            double uz = h > 1.0E-3 ? dz / h : 0.0;
+            x = this.getX() + ux * (FormaOvni.RAIO_MAXIMO + 2.0);
+            z = this.getZ() + uz * (FormaOvni.RAIO_MAXIMO + 2.0);
+        }
+        jogador.teleportTo(x, y, z);
+        jogador.setDeltaMovement(Vec3.ZERO);
+        jogador.addEffect(new MobEffectInstance(MobEffects.SLOW_FALLING, 100, 0, false, false, false));
+        level.sendParticles(ParticleTypes.ELECTRIC_SPARK, x, y + 1.0, z, 20, 0.6, 0.8, 0.6, 0.1);
+        level.playSound(null, x, y, z, SoundEvents.BEACON_POWER_SELECT, SoundSource.HOSTILE, 1.0F, 0.5F);
+    }
+
     private void comecarFuga(ServerLevel level, @Nullable Player alvo) {
         this.estado = CARREGANDO;
         this.entityData.set(DATA_OBSERVANDO, false);
