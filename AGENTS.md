@@ -63,7 +63,16 @@ $env:JAVA_HOME = 'C:\Users\tiago\.jdks\jdk-21.0.13.1+2'
 
 O comando roda o servidor de GameTest do NeoForge, sem janela e sem GUI, na pasta `run-gametest/` (ignorada pelo git). Ele não usa `run/` nem os mundos do Tiago, e as configs ficam nos valores padrão. O mundo `run-gametest/world` é apagado antes de cada execução. **Não precisa aceitar o EULA**: o NeoForge pula essa verificação no servidor de GameTest (`GameTestHooks.isGametestServer()`). O servidor roda sem esperar entre os ticks, então os 30 s da caverna passam em menos de um segundo e a bateria toda leva ~4 s. O resultado sai no fim do log (`All 8 required tests passed :)`, ou a lista dos que falharam), e o código de saída é o número de falhas.
 
-Cada teste roda num lote (`batch`) próprio, um depois do outro, porque relógio, estado salvo e lista de jogadores são do servidor inteiro. Cada um começa limpando: jogadores falsos, OVNIs, sombras, chunks forçados e `EstadoOvni`. Os jogadores são falsos (`makeMockServerPlayerInLevel`, na lista de jogadores como se estivessem conectados). Os testes que precisam da nave forçam os chunks em volta, porque ela fica a ~70 blocos e só age em chunk ativo. Os comandos rodam com a saída capturada.
+Cada teste roda num lote (`batch`) próprio, um depois do outro, porque relógio, estado salvo e lista de jogadores são do servidor inteiro. Os jogadores são falsos (`makeMockServerPlayerInLevel`, na lista de jogadores como se estivessem conectados). Os testes que precisam da nave forçam os chunks em volta, porque ela fica a ~70 blocos e só age em chunk ativo. Os comandos rodam com a saída capturada.
+
+**Mundo limpo em todo teste.**
+- `preparar` confere o mundo no começo de cada teste (`confereMundoLimpo`). Qualquer OVNI ou sombra encontrado é registrado como `FANTASMA` no log, com a origem, e depois removido.
+- Em seguida, `preparar` limpa tudo: jogadores falsos, OVNIs, sombras, luzes, chunks forçados e `EstadoOvni`. Depois confere outra vez e exige que não haja nenhum OVNI, nenhuma sombra, nenhum jogador e que o estado esteja zerado.
+- A conferência se repete depois que os chunks da nave carregam.
+- Todo OVNI e toda sombra que entra no mundo é rastreado por um ouvinte de `EntityJoinLevelEvent`. O log `[OVNI teste] OVNI entrou no mundo` mostra o teste da vez, o tick e quem chamou.
+- A limpeza remove também as entidades rastreadas que a busca do mundo não vê.
+
+Motivo: ao fim de cada lote, o GameTest desliga **todos** os chunks forçados (`GameTestRunner`, linha 102). Se um teste falha antes da própria limpeza, o OVNI dele fica num chunk descarregando: some da busca (`level.getEntities`), mas continua existindo. Quando um teste seguinte força chunks vizinhos, ele reaparece. Era o "OVNI fantasma".
 
 | Teste | O que confere |
 |---|---|
@@ -129,4 +138,4 @@ As duas primeiras rodadas mostraram três problemas, que foram corrigidos:
 - Os testes esperavam o `ovni_estado.dat` na hora, mas o NeoForge grava em segundo plano. Agora o teste espera o arquivo aparecer.
 - `/ovni invocar <UUID>` não aceita UUID como seletor de jogador. O teste passou a rodar o comando no lugar do jogador.
 
-Na primeira rodada, depois de outras falhas, o teste da caverna ainda achou um OVNI no caminho, e a causa não ficou clara. Isso não se repetiu nas três rodadas limpas. Se voltar a acontecer, o log `[OVNI teste] limpando OVNI` mostra qual nave estava lá.
+O OVNI que o teste da caverna achou na primeira rodada foi explicado depois. Era a sobra do teste 7, que tinha falhado sem limpar, escondida num chunk descarregando (veja "Mundo limpo em todo teste"). Depois da proteção, a bateria rodou 10 vezes seguidas: 8/8 em todas, zero fantasmas e 5 OVNIs criados por rodada, todos com a origem esperada. Com uma falha de propósito no teste 7, a sobra foi detectada no início do teste seguinte, marcada como "invisível na busca do mundo" e removida, e os testes seguintes passaram.

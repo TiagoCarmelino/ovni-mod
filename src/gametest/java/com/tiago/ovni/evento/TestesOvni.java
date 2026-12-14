@@ -17,6 +17,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
@@ -31,6 +32,8 @@ import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -39,6 +42,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.Map;
+import java.util.WeakHashMap;
+import java.util.stream.Collectors;
 import java.util.regex.Pattern;
 
 /**
@@ -66,6 +72,37 @@ public final class TestesOvni {
     private static final String NOME_FALSO = "test-mock-player";
 
     private static final List<ChunkPos> FORCADOS = new ArrayList<>();
+
+    // ---- Rastreio de tudo o que o mod cria, para nada sobrar entre os testes ----
+
+    /** Todo OVNI e toda sombra que entrou no mundo e ainda pode não ter sido removido. */
+    private static final List<Entity> CRIADAS = new ArrayList<>();
+    /** De onde veio cada OVNI: teste da vez, tick e quem chamou. Aparece no log se ele virar fantasma. */
+    private static final Map<Entity, String> ORIGEM = new WeakHashMap<>();
+    private static String testeAtual = "(antes do primeiro teste)";
+    private static int fantasmas = 0;
+
+    static {
+        // Esta classe é carregada (e este bloco roda) quando o NeoForge registra os GameTests.
+        NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, TestesOvni::aoEntrarNoMundo);
+    }
+
+    private static void aoEntrarNoMundo(EntityJoinLevelEvent evento) {
+        if (evento.getLevel().isClientSide()) return;
+        Entity entidade = evento.getEntity();
+        if (!(entidade instanceof OvniEntity) && !(entidade instanceof SombraEntity)) return;
+        CRIADAS.add(entidade);
+        if (entidade instanceof OvniEntity) {
+            String quem = StackWalker.getInstance().walk(s -> s
+                    .filter(q -> q.getClassName().startsWith("com.tiago.ovni") && !q.getMethodName().equals("aoEntrarNoMundo"))
+                    .limit(4)
+                    .map(q -> q.getClassName().substring(q.getClassName().lastIndexOf('.') + 1) + "." + q.getMethodName() + ":" + q.getLineNumber())
+                    .collect(Collectors.joining(" <- ")));
+            String origem = "teste " + testeAtual + ", tick " + evento.getLevel().getGameTime() + ", chamado por " + quem;
+            ORIGEM.put(entidade, origem);
+            OvniMod.LOGGER.info("[OVNI teste] OVNI entrou no mundo: {}", origem);
+        }
+    }
 
     private TestesOvni() {}
 
@@ -146,6 +183,7 @@ public final class TestesOvni {
 
         var seq = h.startSequence()
                 .thenWaitUntil(() -> chunksProntos(h.getLevel()))
+                .thenExecute(() -> confereMundoLimpo(server, "chunks prontos"))
                 .thenExecute(() -> {
                     String zerar = comando(server, "ovni zerar");
                     confere(zerar.contains("zerado"), "/ovni zerar não respondeu: " + zerar);
@@ -324,6 +362,7 @@ public final class TestesOvni {
 
         h.startSequence()
                 .thenWaitUntil(() -> chunksProntos(h.getLevel()))
+                .thenExecute(() -> confereMundoLimpo(server, "chunks prontos"))
                 .thenExecute(() -> {
                     OvniEntity ovni = EventosOvni.invocar(jogador);
                     confere(ovni != null, "não deu para invocar o OVNI: " + descreverOvniAtivo(server));
@@ -374,6 +413,7 @@ public final class TestesOvni {
 
         h.startSequence()
                 .thenWaitUntil(() -> chunksProntos(h.getLevel()))
+                .thenExecute(() -> confereMundoLimpo(server, "chunks prontos"))
                 .thenExecute(() -> {
                     OvniEntity ovniA = EventosOvni.invocar(a);
                     confere(ovniA != null, "não deu para invocar o OVNI para o primeiro jogador: " + descreverOvniAtivo(server));
@@ -421,6 +461,7 @@ public final class TestesOvni {
 
         h.startSequence()
                 .thenWaitUntil(() -> chunksProntos(h.getLevel()))
+                .thenExecute(() -> confereMundoLimpo(server, "chunks prontos"))
                 .thenExecute(() -> {
                     OvniEntity ovni = EventosOvni.invocar(a);
                     confere(ovni != null, "não deu para invocar o OVNI: " + descreverOvniAtivo(server));
@@ -462,10 +503,21 @@ public final class TestesOvni {
     // Ajudantes
     // =====================================================================
 
-    /** Limpa o que outro teste possa ter deixado e acerta o relógio. */
+    /**
+     * Começo de todo teste: limpa o que outro teste possa ter deixado, confere que o mundo ficou limpo
+     * (nenhum OVNI, nenhuma sombra, nenhum jogador, estado zerado) e acerta o relógio.
+     */
     private static MinecraftServer preparar(GameTestHelper h, long dayTime) {
         MinecraftServer server = h.getLevel().getServer();
+        String anterior = testeAtual;
+        testeAtual = StackWalker.getInstance().walk(s -> s.skip(1).findFirst().map(StackWalker.StackFrame::getMethodName).orElse("?"));
+        OvniMod.LOGGER.info("[OVNI teste] começando {} (antes: {})", testeAtual, anterior);
+        // Tudo o que sobrar aqui é fantasma: o teste anterior limpa ao terminar.
+        confereMundoLimpo(server, "início");
         limparServidor(server);
+        confereMundoLimpo(server, "depois da limpeza");
+        confere(server.getPlayerList().getPlayers().isEmpty(), "sobrou jogador de outro teste");
+        confereEstadoZerado(EstadoOvni.de(server));
         h.getLevel().setDayTime(dayTime);
         return server;
     }
@@ -477,6 +529,7 @@ public final class TestesOvni {
 
     private static void limpar(GameTestHelper h) {
         limparServidor(h.getLevel().getServer());
+        testeAtual = "(entre testes, depois de " + testeAtual + ")";
     }
 
     private static void limparServidor(MinecraftServer server) {
@@ -484,17 +537,61 @@ public final class TestesOvni {
             server.getPlayerList().remove(p);
         }
         for (ServerLevel level : server.getAllLevels()) {
-            level.getEntities(ModEntidades.OVNI.get(), e -> true).forEach(e -> {
-                OvniMod.LOGGER.info("[OVNI teste] limpando OVNI em {} (fase {}, {} ticks)", e.blockPosition().toShortString(), e.fase(), e.tickCount);
-                e.discard();
-            });
-            level.getEntities(ModEntidades.SOMBRA.get(), e -> true).forEach(e -> e.discard());
+            level.getEntities(ModEntidades.OVNI.get(), e -> true).forEach(Entity::discard);
+            level.getEntities(ModEntidades.SOMBRA.get(), e -> true).forEach(Entity::discard);
         }
+        // Também as que estão em chunks que não aparecem mais na busca (descarregando), que a busca não vê.
+        for (Entity e : CRIADAS) {
+            if (!e.isRemoved()) e.discard();
+        }
+        CRIADAS.clear();
         Luzes.restaurarTudo(server);
         ServerLevel mundo = server.overworld();
         for (ChunkPos c : FORCADOS) mundo.setChunkForced(c.x, c.z, false);
         FORCADOS.clear();
         EstadoOvni.de(server).zerar();
+    }
+
+    /**
+     * Confere que não há OVNI nem sombra em lugar nenhum: nem na busca do mundo, nem entre as criadas.
+     * Se achar algum (um "fantasma"), avisa no log de onde ele veio, tira do mundo e segue limpo.
+     * Roda no começo de cada teste e de novo depois que os chunks da nave carregam, porque um OVNI
+     * escondido num chunk descarregado só reaparece na busca quando o chunk volta a carregar.
+     */
+    private static void confereMundoLimpo(MinecraftServer server, String momento) {
+        List<String> achados = new ArrayList<>();
+        Set<Entity> vistos = new HashSet<>();
+        for (ServerLevel level : server.getAllLevels()) {
+            for (OvniEntity ovni : level.getEntities(ModEntidades.OVNI.get(), e -> true)) vistos.add(ovni);
+            vistos.addAll(level.getEntities(ModEntidades.SOMBRA.get(), e -> true));
+        }
+        Set<Entity> naBusca = new HashSet<>(vistos);
+        for (Entity e : CRIADAS) {
+            if (!e.isRemoved()) vistos.add(e);
+        }
+        for (Entity e : vistos) {
+            if (e.isRemoved()) continue;
+            String tipo = (e instanceof OvniEntity ovni ? "OVNI fase " + ovni.fase() : "sombra")
+                    + (naBusca.contains(e) ? "" : " [invisível na busca do mundo]");
+            achados.add(tipo + " em " + e.blockPosition().toShortString() + " (" + e.level().dimension().location() + "), "
+                    + e.tickCount + " ticks, origem: " + ORIGEM.getOrDefault(e, "desconhecida"));
+            e.discard();
+        }
+        if (!achados.isEmpty()) {
+            fantasmas++;
+            OvniMod.LOGGER.warn("[OVNI teste] FANTASMA no {} de {} (fantasmas nesta rodada: {}): {}", momento, testeAtual, fantasmas, achados);
+        }
+        confere(EventosOvni.ovniAtivo(server) == null, "ainda há um OVNI ativo depois da limpeza (" + momento + ")");
+        int sombras = 0;
+        for (ServerLevel level : server.getAllLevels()) sombras += level.getEntities(ModEntidades.SOMBRA.get(), e -> true).size();
+        confere(sombras == 0, "ainda há " + sombras + " sombra(s) depois da limpeza (" + momento + ")");
+    }
+
+    private static void confereEstadoZerado(EstadoOvni estado) {
+        confere(estado.noiteSorteada == EstadoOvni.NUNCA && estado.ultimoDia == EstadoOvni.NUNCA
+                        && !estado.caiu && !estado.forcado && estado.momento == -1L
+                        && estado.chanceUsada == 0.0 && estado.motivoSemSorteio.isEmpty(),
+                "o estado salvo não ficou zerado");
     }
 
     /** Um jogador falso de verdade no servidor (entra na lista de jogadores, como alguém conectado). */
