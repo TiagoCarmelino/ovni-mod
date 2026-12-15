@@ -1005,7 +1005,8 @@ public final class TestesOvni {
     }
 
     // =====================================================================
-    // 16. Camadas de tela: nenhuma camada do mod escurece a tela, e a vinheta do vanilla fica desligada
+    // 16. Camadas de tela: nenhuma camada do mod escurece a tela, a vinheta do vanilla nem é desenhada e a
+    //     neblina roxa nunca fica mais escura que a do vanilla
     // =====================================================================
 
     @GameTest(template = PALCO, skyAccess = true, batch = "ovni_16_camadas_tela", timeoutTicks = 100)
@@ -1037,15 +1038,164 @@ public final class TestesOvni {
         // Até uma camada preta e opaca por cima deixa a tela como estava.
         confere(CamadasTela.misturar(0.6F, 0.0F, 1.0F) >= 0.6F, "uma camada preta e opaca escurece a tela");
 
-        // A vinheta do vanilla: com força 0, multiplica a tela por 1 em todo ponto da textura dela.
-        confere(CamadasTela.VINHETA_VANILLA == 0.0F, "a vinheta do vanilla tem força " + CamadasTela.VINHETA_VANILLA);
-        for (int i = 0; i <= 255; i++) {
-            float m = CamadasTela.multiplicadorDaVinhetaVanilla(i / 255.0F);
-            confere(m == 1.0F, "a vinheta do vanilla escurece um ponto da tela para " + m);
-        }
-        OvniMod.LOGGER.info("[OVNI teste] camadas: maior queda de brilho {}; vinheta do vanilla com força {}",
-                piorQueda, CamadasTela.VINHETA_VANILLA);
+        // A vinheta do vanilla nem é desenhada: o GuiMixin cancela o Gui.renderVignette, menos com o aviso da borda.
+        confereMixinDaVinheta();
+        confereRegraDaBorda(h);
+        // A cor roxa da neblina nunca tem menos luminância que a do vanilla, em nenhuma cor de partida nem força.
+        float piorNeblina = confereCorDaNeblina();
+        OvniMod.LOGGER.info("[OVNI teste] camadas: maior queda de brilho {}; maior queda de luminância da neblina {}",
+                piorQueda, piorNeblina);
         terminar(h);
+    }
+
+    /**
+     * O mixin está declarado no neoforge.mods.toml, a config dele lista o GuiMixin como de cliente e obrigatório,
+     * e o GuiMixin cancela o Gui.renderVignette no começo. No Gui do 1.21.1 (lido do JAR, sem carregar a classe,
+     * que é só de cliente), o renderVignette só desenha a textura da vinheta, e a abóbora, a luneta, as
+     * sobreposições de capacete, a neve fofa e o portal ficam no renderCameraOverlays, fora do que é cancelado.
+     */
+    private static void confereMixinDaVinheta() {
+        var arquivoDoMod = net.neoforged.fml.ModList.get().getModFileById(OvniMod.MODID).getFile();
+        String toml = lerTexto(arquivoDoMod.findResource("META-INF", "neoforge.mods.toml"));
+        confere(Pattern.compile("(?m)^\\[\\[mixins]]\\s*\\R\\s*config\\s*=\\s*\"ovni\\.mixins\\.json\"").matcher(toml).find(),
+                "o neoforge.mods.toml não declara o ovni.mixins.json");
+        com.google.gson.JsonObject config = com.google.gson.JsonParser
+                .parseString(lerTexto(arquivoDoMod.findResource("ovni.mixins.json"))).getAsJsonObject();
+        confere(config.get("required").getAsBoolean(), "o ovni.mixins.json não é obrigatório");
+        confere("com.tiago.ovni.mixin".equals(config.get("package").getAsString()), "pacote errado no ovni.mixins.json");
+        confere(config.getAsJsonArray("client").contains(new com.google.gson.JsonPrimitive("GuiMixin")),
+                "o GuiMixin não está na lista de cliente do ovni.mixins.json");
+
+        org.objectweb.asm.tree.ClassNode mixin = lerClasse(arquivoDoMod.findResource("com", "tiago", "ovni", "mixin", "GuiMixin.class"));
+        boolean achou = false;
+        for (org.objectweb.asm.tree.MethodNode m : mixin.methods) {
+            if (m.visibleAnnotations == null) continue;
+            for (org.objectweb.asm.tree.AnnotationNode a : m.visibleAnnotations) {
+                if (!a.desc.equals("Lorg/spongepowered/asm/mixin/injection/Inject;")) continue;
+                var valores = valoresDa(a);
+                List<?> alvos = (List<?>) valores.get("method");
+                List<?> ats = (List<?>) valores.get("at");
+                String at = ats == null || ats.isEmpty() ? "?"
+                        : String.valueOf(valoresDa((org.objectweb.asm.tree.AnnotationNode) ats.get(0)).get("value"));
+                if (alvos != null && alvos.contains("renderVignette")) {
+                    confere(Boolean.TRUE.equals(valores.get("cancellable")), "o @Inject do renderVignette não é cancelável");
+                    confere("HEAD".equals(at), "o @Inject do renderVignette não está no começo (está em " + at + ")");
+                    confere(m.desc.equals("(Lnet/minecraft/client/gui/GuiGraphics;Lnet/minecraft/world/entity/Entity;"
+                            + "Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V"), "assinatura errada no GuiMixin: " + m.desc);
+                    achou = true;
+                }
+            }
+        }
+        confere(achou, "o GuiMixin não tem um @Inject no renderVignette");
+
+        var arquivoDoJogo = net.neoforged.fml.ModList.get().getModFileById("minecraft").getFile();
+        org.objectweb.asm.tree.ClassNode gui = lerClasse(arquivoDoJogo.findResource("net", "minecraft", "client", "gui", "Gui.class"));
+        org.objectweb.asm.tree.MethodNode vinheta = metodo(gui, "renderVignette",
+                "(Lnet/minecraft/client/gui/GuiGraphics;Lnet/minecraft/world/entity/Entity;)V");
+        org.objectweb.asm.tree.MethodNode camera = metodo(gui, "renderCameraOverlays", null);
+        Set<String> naVinheta = referencias(vinheta);
+        Set<String> naCamera = referencias(camera);
+        confere(naCamera.contains("renderVignette"), "o renderCameraOverlays não chama mais o renderVignette");
+        confere(naVinheta.contains("VIGNETTE_LOCATION"), "o renderVignette não desenha mais a textura da vinheta");
+        for (String outro : new String[] {"PUMPKIN_BLUR_LOCATION", "POWDER_SNOW_OUTLINE_LOCATION", "renderSpyglassOverlay",
+                "renderPortalOverlay", "renderHelmetOverlay", "renderTextureOverlay"}) {
+            confere(!naVinheta.contains(outro), "o renderVignette também desenha " + outro + ": cancelar ele tiraria isso");
+            confere(naCamera.contains(outro), "o renderCameraOverlays não tem mais " + outro);
+        }
+    }
+
+    /** Com uma borda do mundo de verdade: longe dela, a vinheta é cancelada; perto ou fora, o aviso vermelho fica. */
+    private static void confereRegraDaBorda(GameTestHelper h) {
+        ServerPlayer jogador = h.makeMockServerPlayerInLevel();
+        net.minecraft.world.level.border.WorldBorder borda = new net.minecraft.world.level.border.WorldBorder();
+        borda.setSize(1000.0);
+        borda.setCenter(jogador.getX(), jogador.getZ());
+        float longe = CamadasTela.avisoDaBorda(borda, jogador);
+        confere(longe == 0.0F && !CamadasTela.desenharVinhetaVanilla(longe),
+                "longe da borda do mundo a vinheta seria desenhada (aviso " + longe + ")");
+        confere(!CamadasTela.desenharVinhetaVanilla(CamadasTela.avisoDaBorda(borda, null)), "sem câmera a vinheta seria desenhada");
+        // A 2 blocos da borda (o aviso começa a 5): o aviso vermelho continua.
+        borda.setCenter(jogador.getX() + 498.0, jogador.getZ());
+        float perto = CamadasTela.avisoDaBorda(borda, jogador);
+        confere(perto > 0.5F && perto < 0.7F && CamadasTela.desenharVinhetaVanilla(perto),
+                "a 2 blocos da borda o aviso deveria ser ~0,6 e desenhado (deu " + perto + ")");
+        // Do lado de fora da borda: aviso cheio.
+        borda.setCenter(jogador.getX() + 510.0, jogador.getZ());
+        float fora = CamadasTela.avisoDaBorda(borda, jogador);
+        confere(fora == 1.0F && CamadasTela.desenharVinhetaVanilla(fora), "fora da borda o aviso deveria ser 1 (deu " + fora + ")");
+    }
+
+    /** Devolve a maior queda de luminância achada (tem de ser ~0). */
+    private static float confereCorDaNeblina() {
+        float pior = 0.0F;
+        for (int r = 0; r <= 10; r++) {
+            for (int g = 0; g <= 10; g++) {
+                for (int b = 0; b <= 10; b++) {
+                    for (int i = 0; i <= 10; i++) {
+                        float[] cor = {r / 10.0F, g / 10.0F, b / 10.0F};
+                        float antes = CamadasTela.luminancia(cor);
+                        CamadasTela.corDaNeblina(cor, i / 10.0F);
+                        for (float c : cor) confere(c >= 0.0F && c <= 1.0F, "cor da neblina fora de 0 a 1: " + c);
+                        pior = Math.max(pior, antes - CamadasTela.luminancia(cor));
+                    }
+                }
+            }
+        }
+        confere(pior <= 1.0E-5F, "a cor da neblina escurece a luminância em " + pior);
+        // O tom continua roxo: numa noite do vanilla, com a força máxima do mod (0,8).
+        float[] noite = {0.02F, 0.03F, 0.06F};
+        CamadasTela.corDaNeblina(noite, 0.8F);
+        confere(noite[2] > noite[1] && noite[0] > noite[1], "a neblina da noite não ficou roxa: "
+                + noite[0] + ", " + noite[1] + ", " + noite[2]);
+        return pior;
+    }
+
+    private static String lerTexto(Path caminho) {
+        try {
+            return Files.readString(caminho);
+        } catch (IOException e) {
+            throw new GameTestAssertException("não deu para ler " + caminho + ": " + e);
+        }
+    }
+
+    private static org.objectweb.asm.tree.ClassNode lerClasse(Path caminho) {
+        try {
+            org.objectweb.asm.tree.ClassNode no = new org.objectweb.asm.tree.ClassNode();
+            new org.objectweb.asm.ClassReader(Files.readAllBytes(caminho)).accept(no, 0);
+            return no;
+        } catch (IOException e) {
+            throw new GameTestAssertException("não deu para ler a classe " + caminho + ": " + e);
+        }
+    }
+
+    private static Map<String, Object> valoresDa(org.objectweb.asm.tree.AnnotationNode a) {
+        Map<String, Object> valores = new java.util.HashMap<>();
+        if (a.values != null) {
+            for (int k = 0; k + 1 < a.values.size(); k += 2) {
+                Object v = a.values.get(k + 1);
+                // Enums vêm como {descritor, nome}
+                if (v instanceof String[] e && e.length == 2) v = e[1];
+                valores.put((String) a.values.get(k), v);
+            }
+        }
+        return valores;
+    }
+
+    private static org.objectweb.asm.tree.MethodNode metodo(org.objectweb.asm.tree.ClassNode classe, String nome, String desc) {
+        for (org.objectweb.asm.tree.MethodNode m : classe.methods) {
+            if (m.name.equals(nome) && (desc == null || m.desc.equals(desc))) return m;
+        }
+        throw new GameTestAssertException("o " + classe.name + " não tem mais o " + nome + (desc == null ? "" : desc));
+    }
+
+    /** Nomes dos campos e métodos que um método usa. */
+    private static Set<String> referencias(org.objectweb.asm.tree.MethodNode m) {
+        Set<String> nomes = new HashSet<>();
+        for (var instrucao : m.instructions) {
+            if (instrucao instanceof org.objectweb.asm.tree.FieldInsnNode f) nomes.add(f.name);
+            else if (instrucao instanceof org.objectweb.asm.tree.MethodInsnNode c) nomes.add(c.name);
+        }
+        return nomes;
     }
 
     // =====================================================================

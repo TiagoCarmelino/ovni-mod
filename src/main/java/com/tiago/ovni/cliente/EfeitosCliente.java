@@ -19,9 +19,7 @@ import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.material.FogType;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
-import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 
 /**
  * Efeitos do cliente enquanto o OVNI observa o jogador local:
@@ -30,8 +28,8 @@ import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
  *   <li>tremidinha da câmera quando uma sombra está perto e enquanto a nave desce.</li>
  * </ul>
  * Nenhuma camada de tela daqui escurece nada: a vinheta roxa, o escuro embaixo da nave e o pulso vermelho
- * das sombras saíram em 14/12/2026, e a vinheta do próprio Minecraft fica sempre desligada
- * ({@link #semVinhetaDoVanilla}). Nada aqui usa post-processing do vanilla, então funciona junto com shaders do Iris.
+ * das sombras saíram em 14/12/2026; a vinheta do próprio Minecraft nem é desenhada ({@code mixin.GuiMixin}),
+ * e a cor roxa da neblina nunca é mais escura que a do vanilla ({@link CamadasTela#corDaNeblina}). Nada aqui usa post-processing do vanilla, então funciona junto com shaders do Iris.
  * Tudo entra e sai suavemente: as intensidades vão de 0 a 1 aos poucos.
  */
 public final class EfeitosCliente {
@@ -95,7 +93,12 @@ public final class EfeitosCliente {
             }
         }
 
-        if (OvniConfig.LOG.get() && mc.level.getGameTime() % 100L == 0L) registrar(mc, jogador);
+        if (mc.level.getGameTime() % 100L == 0L) {
+            if (OvniConfig.LOG.get()) registrar(mc, jogador);
+            // Os contadores do GuiMixin valem por janela de 5 s.
+            CamadasTela.vinhetasCanceladas = 0;
+            CamadasTela.avisosDaBordaDesenhados = 0;
+        }
 
         // Entra devagar (~3 s) e sai um pouco mais rápido (~2 s)
         observado = aproximar(observado, alvoObservado, 1.0F / 60.0F, 1.0F / 40.0F);
@@ -145,23 +148,6 @@ public final class EfeitosCliente {
         float primeira = Math.max(0.0F, 1.0F - t * 6.0F);
         float segunda = Math.max(0.0F, 1.0F - Math.abs(t - 0.22F) * 7.0F) * 0.6F;
         return Math.max(primeira, segunda);
-    }
-
-    // ------------------------------------------------------------------
-    // Vinheta do vanilla: sempre desligada
-    // ------------------------------------------------------------------
-
-    /**
-     * Antes da camada do vanilla com a vinheta ({@code CAMERA_OVERLAYS}), a força dela vai a
-     * {@link CamadasTela#VINHETA_VANILLA} (0) em todo quadro, com ou sem OVNI. Com 0, o vanilla multiplica a tela
-     * por 1 e nada escurece. O {@code updateVignetteBrightness} do vanilla puxa o valor de volta 1% por tick, mas
-     * ele é zerado de novo antes de cada desenho, então a vinheta nunca aparece. Só o aviso vermelho da borda
-     * do mundo, que usa outra conta, continua.
-     */
-    static void semVinhetaDoVanilla(RenderGuiLayerEvent.Pre event) {
-        if (event.getName().equals(VanillaGuiLayers.CAMERA_OVERLAYS)) {
-            Minecraft.getInstance().gui.vignetteBrightness = CamadasTela.VINHETA_VANILLA;
-        }
     }
 
     // ------------------------------------------------------------------
@@ -227,10 +213,13 @@ public final class EfeitosCliente {
         COR_ANTES[0] = event.getRed();
         COR_ANTES[1] = event.getGreen();
         COR_ANTES[2] = event.getBlue();
-        // Roxo bem escuro
-        event.setRed(Mth.lerp(i, event.getRed(), 0.07F));
-        event.setGreen(Mth.lerp(i, event.getGreen(), 0.02F));
-        event.setBlue(Mth.lerp(i, event.getBlue(), 0.11F));
+        // Tom roxo, mas nunca mais escuro que a neblina do vanilla (mesma luminância ou mais): antes ela ia para
+        // (0,07; 0,02; 0,11) e, na chegada da nave, escurecia o céu e o horizonte em ~3 s.
+        float[] cor = {event.getRed(), event.getGreen(), event.getBlue()};
+        CamadasTela.corDaNeblina(cor, i);
+        event.setRed(cor[0]);
+        event.setGreen(cor[1]);
+        event.setBlue(cor[2]);
         COR_DEPOIS[0] = event.getRed();
         COR_DEPOIS[1] = event.getGreen();
         COR_DEPOIS[2] = event.getBlue();
@@ -288,9 +277,10 @@ public final class EfeitosCliente {
                 efeitos, mc.level.getBrightness(LightLayer.BLOCK, pe), mc.level.getBrightness(LightLayer.SKY, pe), luzes);
         // Tudo o que ainda pode escurecer a tela. As camadas do mod não escurecem nada (só clareiam).
         OvniMod.LOGGER.info("[OVNI depuração] escurecer a tela: camadas do mod nenhuma (só clareiam); vinheta do vanilla "
-                        + "força {} (sempre 0 antes do desenho); Escuridão {} (fator {}; com o Bliss deixa preto o que "
+                        + "cancelada {} vezes e aviso da borda desenhado {} vezes nos últimos 5 s (gráficos Fancy: {}); "
+                        + "Escuridão {} (fator {}; com o Bliss deixa preto o que "
                         + "está a mais de ~14 blocos, sem shader a neblina fecha em ~15), Cegueira {}; neblina da nave: {}",
-                String.format("%.2f", mc.gui.vignetteBrightness),
+                CamadasTela.vinhetasCanceladas, CamadasTela.avisosDaBordaDesenhados, Minecraft.useFancyGraphics(),
                 jogador.hasEffect(MobEffects.DARKNESS) ? "ATIVA" : "não",
                 String.format("%.2f", fatorEscuridao(jogador)),
                 jogador.hasEffect(MobEffects.BLINDNESS) ? "ATIVA" : "não", TiposNave.estado());
