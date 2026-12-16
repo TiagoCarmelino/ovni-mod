@@ -85,13 +85,14 @@ public class OvniEntity extends Mob {
     private static final EntityDataAccessor<Integer> DATA_CHAO_FEIXE =
             SynchedEntityData.defineId(OvniEntity.class, EntityDataSerializers.INT);
     private static final int FEIXE_DESLIGADO = Integer.MIN_VALUE;
+    /** O feixe entrou na saída suave (o último ~1 s): o cliente começa a apagar. */
+    private static final EntityDataAccessor<Boolean> DATA_FEIXE_SAINDO =
+            SynchedEntityData.defineId(OvniEntity.class, EntityDataSerializers.BOOLEAN);
 
     /** Se ainda está descendo das nuvens (o cliente faz a câmera tremer). */
     private static final EntityDataAccessor<Boolean> DATA_CHEGANDO =
             SynchedEntityData.defineId(OvniEntity.class, EntityDataSerializers.BOOLEAN);
 
-    /** Duração do feixe, em ticks. */
-    private static final int DURACAO_FEIXE = 60;
     /** Quanto tempo leva para descer das nuvens, em ticks (~5 s). */
     private static final int DURACAO_CHEGADA = 100;
     /** Altura das nuvens no Overworld. */
@@ -139,8 +140,11 @@ public class OvniEntity extends Mob {
     /** Ticks até o "travou" (ovni.travou), contados do baque da chegada ou do /ovni perto; 0 = nada marcado. */
     private int ticksAteTravou;
     private int proximoFeixe = 300;
+    /** Ticks até o feixe desligar (0 = desligado). */
     private int ticksFeixe;
-    /** Quanto o feixe já foi segurado além dos 3 s, esperando um animal terminar de subir. */
+    /** Duração total do feixe atual, em ticks (veja {@link RegrasFeixe#duracaoTicks}). */
+    private int duracaoFeixe;
+    /** Quanto o feixe já foi segurado além da duração, esperando um animal terminar de subir. */
     private int ticksFeixeExtra;
     /** O feixe segura no máximo isto além do normal (~20 s), mesmo com animal subindo. */
     private static final int FEIXE_EXTRA_MAXIMO = 400;
@@ -166,6 +170,11 @@ public class OvniEntity extends Mob {
     /** Modo do /ovni perto: quantos ticks ainda fica parado em cima do jogador (0 = encontro normal). */
     private int ticksPerto;
     private Vec3 posicaoPerto = Vec3.ZERO;
+    /** Só no cliente: força do feixe no tick anterior e no atual (0 a 1, entrada e saída de ~1 s). */
+    private float feixeAntes;
+    private float feixeAgora;
+    /** Só no cliente: o chão do último feixe, para desenhar a saída depois de o servidor desligar. */
+    private int chaoVisivel = FEIXE_DESLIGADO;
 
     public OvniEntity(EntityType<? extends OvniEntity> tipo, Level level) {
         super(tipo, level);
@@ -182,6 +191,7 @@ public class OvniEntity extends Mob {
         builder.define(DATA_ALVO, Optional.empty());
         builder.define(DATA_OBSERVANDO, false);
         builder.define(DATA_CHAO_FEIXE, FEIXE_DESLIGADO);
+        builder.define(DATA_FEIXE_SAINDO, false);
         builder.define(DATA_CHEGANDO, false);
         builder.define(DATA_FASE, FASE_OBSERVANDO);
         builder.define(DATA_RUMO_FUGA, 0.0F);
@@ -222,6 +232,32 @@ public class OvniEntity extends Mob {
 
     public int chaoDoFeixe() {
         return this.entityData.get(DATA_CHAO_FEIXE);
+    }
+
+    /**
+     * Só no cliente: se o feixe ainda aparece (ligado, ou apagando na saída suave depois de o servidor desligar).
+     */
+    public boolean feixeVisivel() {
+        return this.chaoVisivel != FEIXE_DESLIGADO;
+    }
+
+    /** Só no cliente: o chão do feixe que está sendo desenhado (o atual, ou o do último durante a saída). */
+    public int chaoVisivelDoFeixe() {
+        return this.chaoVisivel;
+    }
+
+    /** Só no cliente: força do feixe neste quadro, de 0 a 1 (entrada e saída suaves de ~1 s). */
+    public float forcaDoFeixe(float parcial) {
+        return DentroDoFeixe.suave(Mth.lerp(parcial, this.feixeAntes, this.feixeAgora));
+    }
+
+    /** Só no cliente: um tick da entrada e da saída do feixe. */
+    private void tickFeixeCliente() {
+        boolean ligado = soltandoFeixe();
+        if (ligado) this.chaoVisivel = chaoDoFeixe();
+        this.feixeAntes = this.feixeAgora;
+        this.feixeAgora = RegrasFeixe.transicao(this.feixeAgora, ligado && !this.entityData.get(DATA_FEIXE_SAINDO));
+        if (!ligado && this.feixeAntes <= 0.0F && this.feixeAgora <= 0.0F) this.chaoVisivel = FEIXE_DESLIGADO;
     }
 
     /** Quem ela observa (ou observava). Funciona no servidor e no cliente. */
@@ -339,10 +375,13 @@ public class OvniEntity extends Mob {
     }
 
     private void ligarFeixe(ServerLevel level, @Nullable Player alvo) {
-        this.ticksFeixe = DURACAO_FEIXE;
+        this.duracaoFeixe = RegrasFeixe.duracaoTicks(paradaPerto());
+        this.ticksFeixe = this.duracaoFeixe;
         this.ticksFeixeExtra = 0;
+        this.entityData.set(DATA_FEIXE_SAINDO, false);
         this.abducao.novoFeixe();
-        this.proximoFeixe = 300 + this.random.nextInt(400);
+        // Contado a partir do fim deste feixe; cresce com a duração (o feixe fica ligado no máximo ~1/3 do tempo).
+        this.proximoFeixe = RegrasFeixe.intervalo(this.duracaoFeixe, this.random);
         if (alvo != null) {
             Visao.somNaDirecao(level, alvo, this.position(), ModSons.FEIXE.get(), 0.5F, 0.6F);
         }
@@ -376,6 +415,7 @@ public class OvniEntity extends Mob {
 
     private void desligarFeixe(ServerLevel level) {
         this.ticksFeixe = 0;
+        this.entityData.set(DATA_FEIXE_SAINDO, false);
         this.abducao.soltarTodos(level);
         this.entityData.set(DATA_CHAO_FEIXE, FEIXE_DESLIGADO);
         Luzes.apagarLuzDoFeixe(level.getServer(), this.getUUID());
@@ -509,7 +549,7 @@ public class OvniEntity extends Mob {
     public void tick() {
         super.tick();
         if (!(this.level() instanceof ServerLevel level)) {
-            if (soltandoFeixe() && this.tickCount % 3 == 0) emitirPoeira();
+            tickFeixeCliente();
             return;
         }
 
@@ -635,13 +675,20 @@ public class OvniEntity extends Mob {
 
         // De vez em quando, solta um feixe de luz até o chão (sozinho, só depois de terminar a descida)
         if (this.ticksFeixe > 0) {
-            this.abducao.tick(level);
-            // Com um animal ainda subindo, o feixe espera ele chegar (até um limite).
-            boolean segurar = this.ticksFeixe == 1 && this.abducao.levando() && this.ticksFeixeExtra < FEIXE_EXTRA_MAXIMO;
+            boolean saindo = this.ticksFeixe <= RegrasFeixe.TRANSICAO_TICKS;
+            // Na saída (o último ~1 s) ela não pega animal novo: ele seria solto logo em seguida.
+            this.abducao.tick(level, !saindo);
+            // Com um animal ainda subindo, o feixe espera ele chegar (até um limite), antes de começar a apagar.
+            boolean segurar = this.ticksFeixe == RegrasFeixe.TRANSICAO_TICKS + 1 && this.abducao.levando()
+                    && this.ticksFeixeExtra < FEIXE_EXTRA_MAXIMO;
             if (segurar) {
                 this.ticksFeixeExtra++;
             } else {
                 this.ticksFeixe--;
+            }
+            // Começou a saída suave: o cliente apaga em ~1 s, junto com os blocos de luz.
+            if (this.ticksFeixe <= RegrasFeixe.TRANSICAO_TICKS && !this.entityData.get(DATA_FEIXE_SAINDO)) {
+                this.entityData.set(DATA_FEIXE_SAINDO, true);
             }
             if (this.ticksFeixe == 0) {
                 desligarFeixe(level);
@@ -732,23 +779,12 @@ public class OvniEntity extends Mob {
             for (int y = chaoCentral + 8; y <= limite; y += 12) {
                 pontos.add(new BlockPos(x, y, z));
             }
-            Luzes.luzDoFeixe(level, this.getUUID(), pontos, 15, 20);
+            // A luz acende e apaga junto com a entrada e a saída suaves do feixe.
+            float forca = RegrasFeixe.forca(this.duracaoFeixe - this.ticksFeixe, this.ticksFeixe);
+            Luzes.luzDoFeixe(level, this.getUUID(), pontos, RegrasFeixe.nivelDaLuz(forca), 20);
         } else {
             Luzes.apagarLuzDoFeixe(level.getServer(), this.getUUID());
         }
-    }
-
-    private void emitirPoeira() {
-        double altura = this.getY() + FormaOvni.Y_EMISSOR - chaoDoFeixe();
-        if (altura < 5.0) return;
-        double t = 0.10 + this.random.nextDouble() * 0.78;
-        double a = this.random.nextDouble() * Mth.TWO_PI;
-        double r = Mth.lerp(t, FormaOvni.RAIO_EMISSOR, FormaOvni.RAIO_FEIXE_NO_CHAO)
-                * this.random.nextDouble() * 0.75;
-        double y = this.getY() + FormaOvni.Y_EMISSOR - t * altura;
-        this.level().addAlwaysVisibleParticle(ParticleTypes.END_ROD,
-                this.getX() + Math.cos(a) * r, y, this.getZ() + Math.sin(a) * r,
-                0.0, 0.045 + this.random.nextDouble() * 0.035, 0.0);
     }
 
     /**
@@ -983,7 +1019,9 @@ public class OvniEntity extends Mob {
     @Override
     public AABB getBoundingBoxForCulling() {
         AABB casco = this.getBoundingBox().inflate(1.0, FormaOvni.RAIO_MAXIMO * 0.18 + 2.0, 1.0);
-        return soltandoFeixe() ? casco.setMinY(Math.min(casco.minY, chaoDoFeixe())) : casco;
+        // No cliente, o feixe ainda aparece na saída suave, depois de o servidor desligar.
+        int chao = this.level().isClientSide() ? this.chaoVisivel : chaoDoFeixe();
+        return chao != FEIXE_DESLIGADO ? casco.setMinY(Math.min(casco.minY, chao)) : casco;
     }
 
     /** Sempre desenha, a qualquer distância (desde que o servidor esteja mandando ele para o cliente). */

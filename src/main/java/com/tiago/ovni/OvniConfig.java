@@ -86,6 +86,12 @@ public final class OvniConfig {
             .comment("O feixe ilumina o chão e a coluna com blocos de luz invisíveis e temporários")
             .define("luzDoFeixe", true);
 
+    public static final ModConfigSpec.IntValue DURACAO_FEIXE = B
+            .comment("Quanto tempo (segundos) cada feixe fica ligado, contando ~1 s de entrada e ~1 s de saída suaves.",
+                    "No /ovni perto o feixe dura 15 s. O intervalo entre feixes cresce junto, para a nave não ficar",
+                    "com o feixe ligado quase o tempo todo (ligado no máximo ~1/3 do tempo).")
+            .defineInRange("duracaoFeixeSegundos", 10, 3, 30);
+
     static { B.pop(); }
 
     // ---------------- Sombras ----------------
@@ -137,8 +143,8 @@ public final class OvniConfig {
             .define("abducao", true);
 
     public static final ModConfigSpec.IntValue ABDUCAO_MAXIMO = B
-            .comment("Máximo de animais levados em cada feixe")
-            .defineInRange("abducaoMaximoPorFeixe", 3, 0, 10);
+            .comment("Máximo de animais levados em cada aparição da nave (somando todos os feixes dela)")
+            .defineInRange("abducaoMaximoPorAparicao", 3, 0, 10);
 
     public static final ModConfigSpec.ConfigValue<List<? extends String>> ABDUCAO_ANIMAIS = B
             .comment("Lista branca de animais que podem ser levados. Só valem animais do Minecraft vanilla",

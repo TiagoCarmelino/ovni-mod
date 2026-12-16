@@ -104,11 +104,15 @@ public final class Luzes {
         Set<BlockPos> novas = new HashSet<>();
         for (BlockPos p : posicoes) novas.add(p.immutable());
 
-        // Mantém as que continuam (e ainda são luz nossa), tira as que saíram
+        BlockState luz = Blocks.LIGHT.defaultBlockState().setValue(LightBlock.LEVEL, nivel);
+        // Mantém as que continuam (e ainda são luz nossa), tira as que saíram. As que ficam mudam de nível
+        // na entrada e na saída suaves do feixe.
         Map<BlockPos, BlockState> nossas = new HashMap<>();
         if (atual != null) {
             for (Map.Entry<BlockPos, BlockState> e : atual.originais().entrySet()) {
-                if (novas.contains(e.getKey()) && level.getBlockState(e.getKey()).is(Blocks.LIGHT)) {
+                BlockState agora = level.getBlockState(e.getKey());
+                if (novas.contains(e.getKey()) && agora.is(Blocks.LIGHT)) {
+                    if (agora.getValue(LightBlock.LEVEL) != nivel) level.setBlock(e.getKey(), luz, Block.UPDATE_ALL);
                     nossas.put(e.getKey(), e.getValue());
                 } else {
                     removerLuz(level, e.getKey(), e.getValue());
@@ -118,7 +122,6 @@ public final class Luzes {
 
         // Coloca as novas. Não ocupa o lugar da luz de outro OVNI
         // (tochas apagadas não são ar, então já ficam de fora)
-        BlockState luz = Blocks.LIGHT.defaultBlockState().setValue(LightBlock.LEVEL, nivel);
         for (BlockPos p : novas) {
             if (nossas.containsKey(p)) continue;
             if (!level.isLoaded(p) || ocupadaPorLuzDoFeixe(level.dimension(), p)) continue;

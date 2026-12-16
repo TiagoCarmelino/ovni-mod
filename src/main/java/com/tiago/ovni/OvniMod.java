@@ -38,6 +38,7 @@ public class OvniMod {
         ModBlocos.BLOCOS.register(modBus);
         ModEntidades.ENTIDADES.register(modBus);
         ModSons.SONS.register(modBus);
+        ModParticulas.PARTICULAS.register(modBus);
         modBus.addListener(EntityAttributeCreationEvent.class, ModEntidades::registrarAtributos);
 
         // Rede: o servidor avisa o cliente onde a nave sumiu. O cliente desenha o brilhinho.

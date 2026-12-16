@@ -13,14 +13,16 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Feixe em duas partes, como o do sinalizador.
+ * Feixe em duas partes, como o do sinalizador. Entra e sai suave (~1 s cada; {@code forca}).
+ * Sem shader, a parte de dentro sai mais fraca ({@link DentroDoFeixe#intensidade}).
  * <ul>
  *   <li>Núcleo opaco ({@code beaconBeam(..., false)}): grava profundidade, então shaders como o Bliss
  *       aplicam neblina e nuvens volumétricas só até ele, e não por cima.</li>
  *   <li>Brilho externo: três cones translúcidos que não gravam profundidade.</li>
  *   <li>Por dentro ({ DentroDoFeixe}): com a câmera dentro do cone, o núcleo encolhe até sumir e as cascas
- *       apagam (com o Bliss, as duas viravam uma parede lisa em volta da câmera). No lugar, duas camadas de faces
- *       internas com faixas em espiral subindo ({ ovni_feixe_espiral.png}), no tipo { eyes}: aditivo no
+ *       apagam (com o Bliss, as duas viravam uma parede lisa em volta da câmera). No lugar, três camadas de faces
+ *       internas com faixas em espiral subindo ({ ovni_feixe_espiral.png}), fortes no núcleo e sumindo na borda e
+ *       na frente do casco, no tipo { eyes}: aditivo no
  *       vanilla e no Bliss (que força a mistura comum no programa do sinalizador) e sem gravar profundidade.</li>
  * </ul>
  * Por fora, o núcleo e as cascas também mostram faixas em espiral, mais sutis.
@@ -54,12 +56,17 @@ final class FeixeRenderer {
     private static final int COR_BRILHO = 0xB5DBFF;
     /** Quantas voltas as faixas das cascas dão em volta da coluna (inteiro, para a emenda não aparecer). */
     private static final float VOLTAS_ESPIRAL_CASCA = 2.0F;
-    /** Camadas de dentro: escala do raio do cone, voltas da textura em volta, velocidade de subida e força. */
-    private static final float[] ESCALAS_DENTRO = {0.97F, 0.74F};
-    private static final float[] VOLTAS_DENTRO = {3.0F, 2.0F};
-    private static final float[] VELOCIDADES_DENTRO = {0.010F, 0.016F};
-    private static final float[] FORCAS_DENTRO = {0.55F, 0.35F};
-    private static final float[] FASES_DENTRO = {0.0F, 0.25F, 0.5F, 0.75F, 1.0F};
+    /**
+     * Camadas de dentro: escala do raio do cone, voltas da textura em volta e velocidade de subida. A força de cada
+     * vértice vem de {@link DentroDoFeixe#forcaDaEspiral}: forte no núcleo, sumindo até a borda e onde o casco fica atrás.
+     */
+    private static final float[] ESCALAS_DENTRO = {0.22F, 0.45F, 0.75F};
+    private static final float[] VOLTAS_DENTRO = {2.0F, 2.0F, 3.0F};
+    private static final float[] VELOCIDADES_DENTRO = {0.020F, 0.014F, 0.010F};
+    /** Força máxima das faces de dentro (no núcleo, com shader). */
+    private static final float FORCA_DENTRO = 0.5F;
+    /** Anéis ao longo da coluna: vários, para a força por vértice (o casco atrás) mudar suave. */
+    private static final float[] FASES_DENTRO = {0.0F, 0.125F, 0.25F, 0.375F, 0.5F, 0.625F, 0.75F, 0.875F, 1.0F};
     /** Blocos de coluna para cada volta vertical da textura de dentro. */
     private static final float REPETICAO_DENTRO = 10.0F * FormaOvni.ESCALA;
     private static final float[] X = new float[LADOS + 1];
@@ -77,20 +84,22 @@ final class FeixeRenderer {
 
     /**
      * {@code dentro} é o fator de {@link DentroDoFeixeCliente} para esta nave: 0 com a câmera fora do cone, 1 dentro,
-     * passando suave entre os dois em ~0,5 s.
+     * passando suave entre os dois em ~0,5 s. {@code forca} é a entrada e a saída do feixe (0 a 1, ~1 s cada), e
+     * {@code comShader} diz se um shader do Iris está ativo (sem ele, a parte de dentro sai mais fraca).
      */
     static void desenhar(PoseStack.Pose pose, MultiBufferSource buffers, float fundo, Vec3 camera, float tempo,
-                         boolean compativel, float dentro) {
+                         boolean compativel, float dentro, float forca, boolean comShader) {
         float altura = FormaOvni.Y_EMISSOR - fundo;
-        if (altura < 0.1F) return;
-        float escalaNucleo = DentroDoFeixe.escalaDoNucleo(dentro);
-        float casca = DentroDoFeixe.alfaDaCasca(dentro);
+        if (altura < 0.1F || forca <= 0.0F) return;
+        // Opaco, o núcleo não pode apagar aos poucos (o Bliss precisa do alfa 255): na entrada ele cresce do nada,
+        // na saída e por dentro ele encolhe até sumir.
+        float escalaNucleo = DentroDoFeixe.escalaDoNucleo(dentro) * forca;
+        float casca = DentroDoFeixe.alfaDaCasca(dentro) * forca;
         // O núcleo vai antes: o brilho atrás dele é descartado pelo teste de profundidade.
-        // Por dentro ele encolhe até sumir: opaco, ele não pode apagar aos poucos (o Bliss precisa do alfa 255).
         if (escalaNucleo > 0.02F) nucleo(pose, buffers.getBuffer(NUCLEO), altura, camera, tempo, compativel, escalaNucleo);
         if (casca > 0.01F) brilho(pose, buffers.getBuffer(BRILHO), altura, camera, tempo, compativel, casca);
-        float brilhoDentro = DentroDoFeixe.brilhoDentro(dentro);
-        if (brilhoDentro > 0.01F) interior(pose, buffers.getBuffer(DENTRO), altura, tempo, brilhoDentro);
+        float brilhoDentro = DentroDoFeixe.brilhoDentro(dentro) * forca * DentroDoFeixe.intensidade(comShader);
+        if (brilhoDentro > 0.01F) interior(pose, buffers.getBuffer(DENTRO), altura, camera, tempo, brilhoDentro);
     }
 
     private static void nucleo(PoseStack.Pose pose, VertexConsumer buffer, float altura, Vec3 camera, float tempo,
@@ -170,23 +179,29 @@ final class FeixeRenderer {
     }
 
     /**
-     * Faces internas do cone, vistas de dentro: duas camadas com as faixas em espiral subindo devagar, cada uma numa
-     * velocidade. Aditivas (tipo {@code eyes}) e só com a face virada para dentro.
+     * Faces internas do cone, vistas de dentro: três camadas (do núcleo até perto da borda) com as faixas em espiral
+     * subindo devagar, cada uma numa velocidade. Aditivas (tipo {@code eyes}) e só com a face virada para dentro.
+     * A força sai por vértice ({@link DentroDoFeixe#forcaDaEspiral}): forte no núcleo, sumindo na borda do feixe e onde
+     * o casco fica atrás, para ele aparecer.
      */
-    private static void interior(PoseStack.Pose pose, VertexConsumer buffer, float altura, float tempo, float brilho) {
+    private static void interior(PoseStack.Pose pose, VertexConsumer buffer, float altura, Vec3 camera, float tempo,
+                                 float brilho) {
         for (int camada = 0; camada < ESCALAS_DENTRO.length; camada++) {
             float escala = ESCALAS_DENTRO[camada];
             float inclinacao = escala * (FormaOvni.RAIO_FEIXE_NO_CHAO - FormaOvni.RAIO_EMISSOR) / altura;
             float scroll = (tempo * VELOCIDADES_DENTRO[camada] + camada * 0.37F) % 1.0F;
-            // A cor leva a força: o eyes soma RGB × textura (o alfa do vértice fica em 1).
-            int nivel = Mth.clamp((int) (255 * brilho * FORCAS_DENTRO[camada]), 0, 255);
             Ponto[][] aneis = new Ponto[FASES_DENTRO.length][LADOS + 1];
             for (int anel = 0; anel < FASES_DENTRO.length; anel++) {
                 float t = FASES_DENTRO[anel];
                 float raio = escala * Mth.lerp(t, FormaOvni.RAIO_EMISSOR, FormaOvni.RAIO_FEIXE_NO_CHAO);
                 float y = FormaOvni.Y_EMISSOR - t * altura;
                 for (int i = 0; i <= LADOS; i++) {
-                    aneis[anel][i] = new Ponto(raio * X[i], y, raio * Z[i], -X[i], -inclinacao, -Z[i],
+                    float x = raio * X[i];
+                    float z = raio * Z[i];
+                    // A cor leva a força: o eyes soma RGB × textura (o alfa do vértice fica em 1).
+                    float forca = DentroDoFeixe.forcaDaEspiral(camera.x, camera.y, camera.z, x, y, z, escala);
+                    int nivel = Mth.clamp((int) (255 * brilho * FORCA_DENTRO * forca), 0, 255);
+                    aneis[anel][i] = new Ponto(x, y, z, -X[i], -inclinacao, -Z[i],
                             VOLTAS_DENTRO[camada] * i / LADOS, scroll + t * altura / REPETICAO_DENTRO,
                             nivel << 16 | nivel << 8 | nivel);
                 }

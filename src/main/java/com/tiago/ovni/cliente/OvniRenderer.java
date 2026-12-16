@@ -44,12 +44,14 @@ public final class OvniRenderer extends EntityRenderer<OvniEntity> {
         // No disparo ela fica sempre fora: a sombra varria centenas de blocos de céu em menos de 1 s.
         if (sombra && (!OvniConfig.SOMBRA_COM_SHADER.get() || entidade.fase() == OvniEntity.FASE_DISPARANDO)) return;
         float tempo = entidade.tickCount + parcial;
-        boolean feixe = entidade.soltandoFeixe();
+        // O feixe entra e sai suave (~1 s): a força vai de 0 a 1, e ele ainda aparece depois de o servidor desligar.
+        boolean feixe = entidade.feixeVisivel();
+        float forcaFeixe = feixe ? entidade.forcaDoFeixe(parcial) : 0.0F;
         float carga = entidade.progressoCarga(parcial);
         Vec3 origem = entidade.getPosition(parcial);
         if (!sombra) {
             Vec3 camera = this.entityRenderDispatcher.camera.getPosition();
-            TiposNave.medir(origem, camera, feixe ? (float) (entidade.chaoDoFeixe() - origem.y) : 0.0F);
+            TiposNave.medir(origem, camera, feixe ? (float) (entidade.chaoVisivelDoFeixe() - origem.y) : 0.0F);
         }
         // A inclinação gira em volta do centro do emissor, mantendo a saída do feixe no lugar.
         pose.pushPose();
@@ -64,15 +66,15 @@ public final class OvniRenderer extends EntityRenderer<OvniEntity> {
         pose.translate(0.0F, -FormaOvni.Modelo.Y_EMISSOR, 0.0F);
         OvniModel.casco(pose.last(), buffers.getBuffer(CASCO), luz);
         // Luz não projeta sombra: as faces "eyes" nunca entram no passe de sombra.
-        if (!sombra && OvniConfig.LUZES_DA_NAVE.get()) OvniModel.luzes(pose, buffers.getBuffer(LUZES), tempo, feixe, carga);
+        if (!sombra && OvniConfig.LUZES_DA_NAVE.get()) OvniModel.luzes(pose, buffers.getBuffer(LUZES), tempo, forcaFeixe, carga);
         pose.popPose();
 
         // A luz não projeta sombra no mapa de sombras do shader.
         if (feixe && !sombra) {
-            float fundo = (float) (entidade.chaoDoFeixe() - origem.y);
+            float fundo = (float) (entidade.chaoVisivelDoFeixe() - origem.y);
             Vec3 camera = this.entityRenderDispatcher.camera.getPosition().subtract(origem);
             FeixeRenderer.desenhar(pose.last(), buffers, fundo, camera, tempo, Shaders.feixeCompativel(),
-                    DentroDoFeixeCliente.fator(entidade.getId(), parcial));
+                    DentroDoFeixeCliente.fator(entidade.getId(), parcial), forcaFeixe, Shaders.shaderAtivo());
         }
         super.render(entidade, rumo, parcial, pose, buffers, luz);
     }

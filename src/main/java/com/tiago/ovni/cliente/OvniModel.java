@@ -169,10 +169,10 @@ final class OvniModel {
 
     /**
      * Poucas luzinhas âmbar bem fracas na borda (duas apagam de vez em quando), propulsores com brilho baixo e o núcleo,
-     * que acende forte com o feixe. {@code carga} vai de 0 a 1 antes do disparo: passadas aditivas
+     * que acende forte com o feixe ({@code feixe}: a força dele, de 0 a 1, com a entrada e a saída suaves). {@code carga} vai de 0 a 1 antes do disparo: passadas aditivas
      * extras reforçam as luzes, e cópias ampliadas na boca dos propulsores formam halos que crescem.
      */
-    static void luzes(PoseStack pose, VertexConsumer vertices, float tempo, boolean feixe, float carga) {
+    static void luzes(PoseStack pose, VertexConsumer vertices, float tempo, float feixe, float carga) {
         PoseStack.Pose atual = pose.last();
         int luz = LightTexture.FULL_BRIGHT;
         desenhar(JANELAS, atual, vertices, luz, BRILHO_AMBAR);
@@ -181,7 +181,7 @@ final class OvniModel {
         }
         float respiro = BRILHO_PROPULSOR + 0.03F * Mth.cos(tempo * Mth.TWO_PI / 300.0F);
         desenhar(LUZ_PROPULSORES, atual, vertices, luz, respiro);
-        desenhar(NUCLEO, atual, vertices, luz, feixe ? 1.0F : Math.max(BRILHO_NUCLEO, carga));
+        desenhar(NUCLEO, atual, vertices, luz, Mth.lerp(feixe, Math.max(BRILHO_NUCLEO, carga), 1.0F));
         if (carga <= 0.0F) return;
         // Tremula rápido no fim da carga, como um capacitor no limite.
         float tremor = 0.85F + 0.15F * Mth.sin(tempo * 2.7F);
@@ -207,8 +207,8 @@ final class OvniModel {
     }
 
     /** Brilho do ponto na tela, igual ao da luz no casco: o núcleo só fica forte com o feixe. */
-    static float brilhoNaTela(LuzTela luz, float tempo, boolean feixe, float carga) {
-        if (luz.nucleo()) return feixe ? 1.0F : Math.max(BRILHO_NUCLEO, carga * carga);
+    static float brilhoNaTela(LuzTela luz, float tempo, float feixe, float carga) {
+        if (luz.nucleo()) return Mth.lerp(feixe, Math.max(BRILHO_NUCLEO, carga * carga), 1.0F);
         float respiro = BRILHO_PROPULSOR + 0.03F * Mth.cos(tempo * Mth.TWO_PI / 300.0F);
         return Math.min(1.0F, respiro + carga);
     }

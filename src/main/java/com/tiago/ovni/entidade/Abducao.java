@@ -48,7 +48,8 @@ public final class Abducao {
 
     private final OvniEntity nave;
     private final List<Subida> subindo = new ArrayList<>();
-    private int levadosNoFeixe;
+    /** Quantos animais esta aparição já levou ou está levando (o limite do config vale para a aparição inteira). */
+    private int levados;
     private int proximo;
 
     private static final class Subida {
@@ -64,9 +65,8 @@ public final class Abducao {
         this.nave = nave;
     }
 
-    /** Um feixe novo começou: zera a conta (os que ainda estão subindo continuam contando). */
+    /** Um feixe novo começou: a primeira procura vem 10 ticks depois. A conta de levados continua (é por aparição). */
     void novoFeixe() {
-        this.levadosNoFeixe = this.subindo.size();
         this.proximo = 10;
     }
 
@@ -75,20 +75,20 @@ public final class Abducao {
         return !this.subindo.isEmpty();
     }
 
-    /** Quantos animais este feixe já levou ou está levando. Para os testes. */
-    public int levadosNoFeixe() {
-        return this.levadosNoFeixe;
+    /** Quantos animais esta aparição já levou ou está levando. Para os testes. */
+    public int levados() {
+        return this.levados;
     }
 
-    /** Um tick com o feixe ligado. */
-    void tick(ServerLevel level) {
+    /** Um tick com o feixe ligado. Com {@code procurarNovos} falso (na saída do feixe), só continua os que já sobem. */
+    void tick(ServerLevel level, boolean procurarNovos) {
         if (!OvniConfig.ABDUCAO.get()) {
             soltarTodos(level);
             return;
         }
         if (--this.proximo <= 0) {
             this.proximo = INTERVALO;
-            if (this.levadosNoFeixe < OvniConfig.ABDUCAO_MAXIMO.get()) procurar(level);
+            if (procurarNovos && this.levados < OvniConfig.ABDUCAO_MAXIMO.get()) procurar(level);
         }
 
         double ventre = this.nave.getY() + FormaOvni.Y_VENTRE;
@@ -104,7 +104,7 @@ public final class Abducao {
             if (protegido(animal)) {
                 soltarNoLivre(animal);
                 it.remove();
-                this.levadosNoFeixe--; // não foi levado: a vaga volta
+                this.levados--; // não foi levado: a vaga volta
                 continue;
             }
             s.ticks++;
@@ -164,7 +164,7 @@ public final class Abducao {
         escolhido.setNoAi(true);
         escolhido.getNavigation().stop();
         this.subindo.add(new Subida(escolhido.getUUID()));
-        this.levadosNoFeixe++;
+        this.levados++;
         level.playSound(null, escolhido.getX(), escolhido.getY(), escolhido.getZ(), ModSons.ABDUCAO.get(),
                 SoundSource.NEUTRAL, 0.6F, 0.7F);
     }
@@ -184,6 +184,8 @@ public final class Abducao {
         for (Subida s : this.subindo) {
             if (level.getEntity(s.id) instanceof Mob animal) soltarNoLivre(animal);
         }
+        // Soltos no meio da subida não foram levados: a vaga volta para o próximo feixe.
+        this.levados = Math.max(0, this.levados - this.subindo.size());
         this.subindo.clear();
     }
 

@@ -112,6 +112,75 @@ public final class DentroDoFeixe {
         return ALFA_RAIO * suave(fator) * l * l * topo * (0.55F + 0.45F * Mth.clamp(pulso, 0.0F, 1.0F));
     }
 
+    /**
+     * Sem shader, a camada de tela e as faces de dentro saem com esta fração do brilho (no vanilla a soma aditiva
+     * fica mais clara que com o Bliss, que passa o {@code eyes} pela exposição dele).
+     */
+    public static final float INTENSIDADE_SEM_SHADER = 0.6F;
+
+    /** Fração do brilho da parte de dentro: 1 com um shader do Iris ativo, {@link #INTENSIDADE_SEM_SHADER} sem. */
+    public static float intensidade(boolean comShader) {
+        return comShader ? 1.0F : INTENSIDADE_SEM_SHADER;
+    }
+
+    /** A espiral é inteira até esta fração do raio do cone (o núcleo) e some até a borda do feixe. */
+    public static final float ESPIRAL_INTEIRA_ATE = 0.2F;
+    /** Faces de dentro mais perto da câmera que isto somem (não passam rente ao rosto). */
+    public static final double ESPIRAL_PERTO_MINIMO = 2.5;
+    public static final double ESPIRAL_PERTO_INTEIRA = 7.0;
+    /** A espiral apaga onde, olhando por ela, o casco está atrás: da boca da abertura até isto vezes o raio dela. */
+    public static final double ESPIRAL_CASCO_APAGA_ATE = 1.6;
+
+    /**
+     * Força da espiral numa camada de faces internas com raio {@code escala} vezes o do cone: inteira perto do centro
+     * (até {@link #ESPIRAL_INTEIRA_ATE}) e sumindo até a borda do feixe (0 na borda).
+     */
+    public static float forcaRadial(float escala) {
+        float t = Mth.clamp((escala - ESPIRAL_INTEIRA_ATE) / (1.0F - ESPIRAL_INTEIRA_ATE), 0.0F, 1.0F);
+        return 1.0F - t * t * (3.0F - 2.0F * t);
+    }
+
+    /**
+     * Quanto o casco fica atrás deste ponto do feixe, visto da câmera: 0 quando atrás dele está a abertura (o núcleo)
+     * ou o céu, 1 quando está o casco. Câmera e ponto relativos à origem da nave. A linha da câmera pelo ponto
+     * continua até o plano da barriga; se ela não sobe (olhando para o lado ou para baixo), nada fica atrás.
+     */
+    public static float cascoAtras(double cx, double cy, double cz, double px, double py, double pz) {
+        double rx;
+        double rz;
+        if (py >= FormaOvni.Y_VENTRE) {
+            rx = px;
+            rz = pz;
+        } else {
+            double sobe = py - cy;
+            if (sobe <= 1.0E-3 || cy >= FormaOvni.Y_VENTRE) return 0.0F;
+            double k = (FormaOvni.Y_VENTRE - cy) / sobe;
+            rx = cx + (px - cx) * k;
+            rz = cz + (pz - cz) * k;
+        }
+        double r = Math.sqrt(rx * rx + rz * rz);
+        double entra = suave(FormaOvni.RAIO_EMISSOR, FormaOvni.RAIO_EMISSOR * ESPIRAL_CASCO_APAGA_ATE, r);
+        double sai = suave(FormaOvni.RAIO_MAXIMO, FormaOvni.RAIO_MAXIMO * 1.25, r);
+        return (float) (entra * (1.0 - sai));
+    }
+
+    /**
+     * Força da espiral num vértice das faces internas (de 0 a 1): {@link #forcaRadial} da camada, menos onde o casco
+     * fica atrás ({@link #cascoAtras}, para o casco aparecer) e nada rente à câmera.
+     */
+    public static float forcaDaEspiral(double cx, double cy, double cz, double px, double py, double pz, float escala) {
+        double dx = px - cx;
+        double dy = py - cy;
+        double dz = pz - cz;
+        double perto = suave(ESPIRAL_PERTO_MINIMO, ESPIRAL_PERTO_INTEIRA, Math.sqrt(dx * dx + dy * dy + dz * dz));
+        return (float) (forcaRadial(escala) * perto * (1.0 - cascoAtras(cx, cy, cz, px, py, pz)));
+    }
+
+    private static double suave(double inicio, double fim, double valor) {
+        double t = Mth.clamp((valor - inicio) / (fim - inicio), 0.0, 1.0);
+        return t * t * (3.0 - 2.0 * t);
+    }
+
     /** Distância do zumbido até o ouvido: 6 blocos fora (vem da direção da nave), 1,5 dentro (envolve e fica mais forte). */
     public static double distanciaDoSom(float fator) {
         return Mth.lerp(suave(fator), DISTANCIA_SOM_FORA, DISTANCIA_SOM_DENTRO);

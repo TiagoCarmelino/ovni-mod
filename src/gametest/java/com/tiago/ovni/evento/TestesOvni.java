@@ -10,6 +10,7 @@ import com.tiago.ovni.entidade.Abducao;
 import com.tiago.ovni.entidade.DentroDoFeixe;
 import com.tiago.ovni.entidade.FormaOvni;
 import com.tiago.ovni.entidade.OvniEntity;
+import com.tiago.ovni.entidade.RegrasFeixe;
 import com.tiago.ovni.entidade.SombraEntity;
 import com.tiago.ovni.entidade.SonsDaNave;
 import net.minecraft.commands.CommandSource;
@@ -19,6 +20,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.Chicken;
@@ -545,10 +547,10 @@ public final class TestesOvni {
     }
 
     // =====================================================================
-    // 9. Abdução: só animais da lista branca do Minecraft, nunca os protegidos, no máximo 3
+    // 9. Abdução: só animais da lista branca do Minecraft, nunca os protegidos, no máximo 3 por aparição
     // =====================================================================
 
-    @GameTest(template = PALCO, skyAccess = true, batch = "ovni_9_abducao", timeoutTicks = 2400)
+    @GameTest(template = PALCO, skyAccess = true, batch = "ovni_9_abducao", timeoutTicks = 3600)
     public static void abducaoLevaSoAnimaisPermitidosNoMaximo3(GameTestHelper h) {
         MinecraftServer server = preparar(h, MEIA_NOITE);
         ServerLevel level = h.getLevel();
@@ -648,7 +650,7 @@ public final class TestesOvni {
                             && renomeado[0].hasEffect(MobEffects.SLOW_FALLING)) {
                         soltoComQuedaLenta[0] = true;
                     }
-                    confere(!ovni.soltandoFeixe(), "o feixe ainda está ligado (levando " + ovni.abducao().levadosNoFeixe() + ")");
+                    confere(!ovni.soltandoFeixe(), "o feixe ainda está ligado (levando " + ovni.abducao().levados() + ")");
                 })
                 .thenExecute(() -> {
                     anotarProtegidos(protegidos, violacoes);
@@ -669,6 +671,19 @@ public final class TestesOvni {
                             confere(!m.getPersistentData().contains(Abducao.MARCA) && !m.isNoGravity(), "um animal que ficou continua flutuando");
                         }
                     }
+                    // O limite é por aparição: um feixe novo não leva mais nenhum (ainda sobra um permitido sem nome).
+                    confere(permitidos.stream().anyMatch(m -> m.isAlive() && !m.isRemoved() && !m.hasCustomName()),
+                            "não sobrou nenhum animal permitido para conferir o limite por aparição");
+                    confere(primeira(nave).soltarFeixe(), "o OVNI não soltou o segundo feixe");
+                })
+                .thenExecuteFor(80, () -> {
+                    for (Mob m : permitidos) {
+                        confere(m.isRemoved() || !m.getPersistentData().contains(Abducao.MARCA),
+                                "o segundo feixe levou mais um animal: o limite devia ser por aparição (levados: "
+                                        + primeira(nave).abducao().levados() + ")");
+                    }
+                })
+                .thenExecute(() -> {
                     // A marca no chão aparece quando ela vai embora.
                     OvniEntity ovni = primeira(nave);
                     List<BlockPos> centros = ovni.ondeOFeixeBateu();
@@ -865,6 +880,8 @@ public final class TestesOvni {
         Vec3[] lugar = {Vec3.ZERO};
         long[] inicio = {0L};
         int duracao = OvniEntity.DURACAO_PERTO;
+        // O primeiro feixe sozinho (vem ~300 ticks depois): quando ligou e quanto durou.
+        long[] feixe = {-1L, -1L};
 
         h.startSequence()
                 .thenWaitUntil(() -> chunksProntos(h.getLevel()))
@@ -896,11 +913,19 @@ public final class TestesOvni {
                     long passou = h.getLevel().getGameTime() - inicio[0];
                     confere(ovni.isAlive() && ovni.ativa(), "a nave do /ovni perto fugiu cedo (" + passou + " ticks)");
                     confere(ovni.position().distanceTo(lugar[0]) < 0.01, "a nave do /ovni perto saiu do lugar");
+                    if (ovni.soltandoFeixe() && feixe[0] < 0) feixe[0] = passou;
+                    if (!ovni.soltandoFeixe() && feixe[0] >= 0 && feixe[1] < 0) feixe[1] = passou - feixe[0];
                 })
                 .thenWaitUntil(() -> confere(!primeira(nave).ativa(), "a nave do /ovni perto ainda está parada"))
                 .thenExecute(() -> {
                     long passou = h.getLevel().getGameTime() - inicio[0];
                     OvniMod.LOGGER.info("[OVNI teste] /ovni perto: foi embora {} ticks depois", passou);
+                    OvniMod.LOGGER.info("[OVNI teste] /ovni perto: o primeiro feixe ligou em {} e durou {} ticks", feixe[0], feixe[1]);
+                    confere(feixe[1] > 0, "o primeiro feixe do /ovni perto não ligou e desligou (ligou em " + feixe[0] + ")");
+                    // Com um animal do mundo subindo, o feixe espera ele chegar: aí só não pode durar menos.
+                    boolean levou = primeira(nave).abducao().levados() > 0;
+                    confere(feixe[1] >= RegrasFeixe.DURACAO_PERTO_TICKS - 2 && (levou || feixe[1] <= RegrasFeixe.DURACAO_PERTO_TICKS + 2),
+                            "no /ovni perto o feixe devia durar " + RegrasFeixe.DURACAO_PERTO_TICKS + " ticks, durou " + feixe[1]);
                     confere(passou >= duracao - 5 && passou <= duracao + 40, "a nave devia ir embora depois de ~" + duracao + " ticks, foi depois de " + passou);
                     confere(primeira(nave).fase() == 1 || primeira(nave).fase() == 2, "a nave não entrou na fuga normal (fase " + primeira(nave).fase() + ")");
                 })
@@ -1656,6 +1681,7 @@ public final class TestesOvni {
         float piorQueda = confereTelaDentroDoFeixe();
         confereCodigoDoFeixe();
         confereTexturasDoFeixe();
+        confereEspiralEIntensidade();
         OvniMod.LOGGER.info("[OVNI teste] dentro do feixe: maior queda de brilho na tela {}", piorQueda);
         terminar(h);
     }
@@ -1802,9 +1828,13 @@ public final class TestesOvni {
         confere(espiral, "o FeixeRenderer não usa mais a textura em espiral");
         confere(referencias(estatico).contains("luzes"), "as faces de dentro do feixe não usam o tipo das luzes (aditivo)");
         Set<String> desenhar = referencias(metodo(feixe, "desenhar", null));
-        for (String regra : new String[] {"escalaDoNucleo", "alfaDaCasca", "brilhoDentro"}) {
+        for (String regra : new String[] {"escalaDoNucleo", "alfaDaCasca", "brilhoDentro", "intensidade"}) {
             confere(desenhar.contains(regra), "o FeixeRenderer.desenhar não usa mais a regra " + regra);
         }
+        confere(referencias(metodo(feixe, "interior", null)).contains("forcaDaEspiral"),
+                "as faces de dentro não usam mais a força por vértice (forte no núcleo, sumindo na borda e na frente do casco)");
+        confere(referencias(metodo(cliente, "desenharTela", null)).contains("intensidade"),
+                "a camada de tela de dentro do feixe não fica mais fraca sem shader");
 
         var tipos = lerClasse(arquivo.findResource("com", "tiago", "ovni", "cliente", "TiposNave.class"));
         Set<String> luzes = referencias(metodo(tipos, "luzes", null));
@@ -1856,6 +1886,196 @@ public final class TestesOvni {
             for (int x = 0; x < casca.getWidth(); x++) {
                 confere((casca.getRGB(x, y) >>> 24) <= 108, "a casca do feixe passou do alfa 0,42 em " + x + ", " + y);
             }
+        }
+    }
+
+    /**
+     * A espiral de dentro: forte no núcleo e sumindo até a borda do feixe; apagada onde o casco fica atrás (para ele
+     * aparecer), inteira na frente da abertura e do céu, e nada rente à câmera. Sem shader, a parte de dentro sai 40% mais
+     * fraca; com shader, igual. Câmera e pontos relativos à origem da nave, com a nave a 80 blocos do chão.
+     */
+    private static void confereEspiralEIntensidade() {
+        confere(DentroDoFeixe.intensidade(true) == 1.0F, "com shader, a parte de dentro devia ficar como está");
+        confere(Math.abs(DentroDoFeixe.intensidade(false) - 0.6F) < 1.0E-6F, "sem shader, a parte de dentro devia sair ~40% mais fraca: " + DentroDoFeixe.intensidade(false));
+
+        confere(DentroDoFeixe.forcaRadial(0.0F) == 1.0F && DentroDoFeixe.forcaRadial(DentroDoFeixe.ESPIRAL_INTEIRA_ATE) == 1.0F,
+                "a espiral devia ser inteira no núcleo");
+        confere(DentroDoFeixe.forcaRadial(1.0F) == 0.0F, "a espiral devia sumir na borda do feixe: " + DentroDoFeixe.forcaRadial(1.0F));
+        float antes = 1.0F;
+        for (int i = 0; i <= 20; i++) {
+            float f = DentroDoFeixe.forcaRadial(i / 20.0F);
+            confere(f <= antes + 1.0E-6F, "a espiral fica mais forte indo para a borda, em " + i / 20.0F);
+            antes = f;
+        }
+        confere(DentroDoFeixe.forcaRadial(0.75F) < 0.3F, "a camada perto da borda (0,75) ainda é forte: " + DentroDoFeixe.forcaRadial(0.75F));
+
+        double cy = -80.0 + 1.62;
+        // Olhando pela abertura (o núcleo): nada do casco atrás.
+        confere(DentroDoFeixe.cascoAtras(0, cy, 0, 2, -40, 0) == 0.0F, "a espiral na frente da abertura conta como na frente do casco");
+        confere(DentroDoFeixe.forcaDaEspiral(0, cy, 0, 2, -40, 0, 0.22F) > 0.95F, "a espiral do núcleo na frente da abertura não está inteira");
+        // A parede subindo na direção do casco: apagada.
+        confere(DentroDoFeixe.cascoAtras(0, cy, 0, 20, -60, 0) > 0.99F, "a parede do feixe na frente do casco não conta como na frente do casco");
+        confere(DentroDoFeixe.forcaDaEspiral(0, cy, 0, 20, -60, 0, 0.22F) < 0.01F, "a espiral na frente do casco não apaga");
+        // De lado, para baixo e para o céu além da borda: nada atrás.
+        confere(DentroDoFeixe.cascoAtras(0, cy, 0, 20, cy, 0) == 0.0F, "olhando para o lado, o casco conta como atrás");
+        confere(DentroDoFeixe.cascoAtras(0, cy, 0, 20, cy - 1, 0) == 0.0F, "olhando para baixo, o casco conta como atrás");
+        confere(DentroDoFeixe.cascoAtras(0, cy, 0, 20, cy + 2, 0) == 0.0F, "olhando para o céu além da borda, o casco conta como atrás");
+        // Rente à câmera: some.
+        confere(DentroDoFeixe.forcaDaEspiral(0, cy, 0, 1, cy, 0, 0.22F) == 0.0F, "a espiral rente à câmera não some");
+        confere(Math.abs(DentroDoFeixe.forcaDaEspiral(0, cy, 0, 10, cy, 0, DentroDoFeixe.ESPIRAL_INTEIRA_ATE) - 1.0F) < 1.0E-6F, "a espiral do núcleo, de lado, não está inteira");
+        // O pior caso que a espiral pode somar: núcleo inteiro e as outras camadas, nunca passa de ~1.
+        float soma = DentroDoFeixe.forcaRadial(0.22F) + DentroDoFeixe.forcaRadial(0.45F) + DentroDoFeixe.forcaRadial(0.75F);
+        confere(soma < 2.2F, "as camadas da espiral somam forte demais: " + soma);
+    }
+
+    // =====================================================================
+    // 22. Feixe: dura o do config (10 s), a luz entra e sai suave e ele fica ligado no máximo ~1/3 do tempo
+    // =====================================================================
+
+    @GameTest(template = PALCO, skyAccess = true, batch = "ovni_22_duracao_do_feixe", timeoutTicks = 3000)
+    public static void feixeDuraOConfigEALuzEntraESaiSuave(GameTestHelper h) {
+        MinecraftServer server = preparar(h, MEIA_NOITE);
+        ServerLevel level = h.getLevel();
+        confereRegrasDoFeixe();
+        confereGraoDoFeixe();
+        ServerPlayer jogador = jogadorNoServidor(h, 8, 0, 8);
+        forcarChunks(level, jogador.blockPosition(), 10);
+        List<OvniEntity> nave = new ArrayList<>();
+        int duracao = RegrasFeixe.duracaoTicks(false);
+        int[] ligado = {0};
+        // O nível da luz no chão a cada tick com o feixe ligado.
+        List<Integer> niveis = new ArrayList<>();
+
+        h.startSequence()
+                .thenWaitUntil(() -> chunksProntos(level))
+                .thenExecute(() -> confereMundoLimpo(server, "chunks prontos"))
+                .thenExecute(() -> {
+                    OvniEntity ovni = EventosOvni.invocar(jogador);
+                    confere(ovni != null, "não deu para invocar o OVNI: " + descreverOvniAtivo(server));
+                    nave.add(ovni);
+                })
+                .thenWaitUntil(() -> confere(!primeira(nave).chegando() && primeira(nave).ativa(), "o OVNI ainda está descendo"))
+                .thenExecute(() -> {
+                    // Olhando para o chão: ela não foge por ser encarada.
+                    jogador.setXRot(90.0F);
+                    OvniEntity ovni = primeira(nave);
+                    confere(ovni.soltarFeixe(), "o OVNI não soltou o feixe");
+                    niveis.add(nivelDaLuzDoFeixe(level, ovni));
+                })
+                .thenWaitUntil(() -> {
+                    OvniEntity ovni = primeira(nave);
+                    confere(ovni.ativa(), "o OVNI foi embora com o feixe ligado");
+                    if (ovni.soltandoFeixe()) {
+                        ligado[0]++;
+                        niveis.add(nivelDaLuzDoFeixe(level, ovni));
+                    }
+                    confere(!ovni.soltandoFeixe(), "o feixe ainda está ligado");
+                })
+                .thenExecute(() -> {
+                    OvniEntity ovni = primeira(nave);
+                    boolean levou = ovni.abducao().levados() > 0;
+                    OvniMod.LOGGER.info("[OVNI teste] feixe: ligado {} ticks (config {}), luz {}", ligado[0], duracao, niveis);
+                    confere(ligado[0] >= duracao - 3 && (levou || ligado[0] <= duracao + 3),
+                            "o feixe devia durar " + duracao + " ticks (" + OvniConfig.DURACAO_FEIXE.get() + " s), durou " + ligado[0]);
+                    int maior = niveis.stream().mapToInt(Integer::intValue).max().orElse(0);
+                    confere(maior == RegrasFeixe.NIVEL_LUZ, "a luz do feixe não chegou a " + RegrasFeixe.NIVEL_LUZ + ": " + niveis);
+                    confere(niveis.get(0) > 0 && niveis.get(0) < 6, "a luz não começou fraca (entrada suave): " + niveis.get(0));
+                    // Sobe na entrada sem pular direto para o máximo.
+                    int degraus = 0;
+                    for (int i = 1; i < niveis.size() && niveis.get(i - 1) < RegrasFeixe.NIVEL_LUZ; i++) {
+                        confere(niveis.get(i) >= niveis.get(i - 1), "a luz caiu na entrada do feixe: " + niveis);
+                        if (niveis.get(i) > niveis.get(i - 1)) degraus++;
+                    }
+                    confere(degraus >= 3, "a luz não subiu em degraus na entrada: " + niveis);
+                    // Desce na saída: o último nível antes de desligar é fraco.
+                    int ultimo = niveis.get(niveis.size() - 1);
+                    confere(ultimo > 0 && ultimo < 6, "a luz não ficou fraca na saída do feixe: " + niveis);
+                    confere(nivelDaLuzDoFeixe(level, ovni) == 0, "a luz do feixe ficou no chão depois de desligar");
+                })
+                .thenExecute(() -> limpar(h))
+                .thenSucceed();
+    }
+
+    /** O maior nível dos blocos de luz do feixe perto do centro dele no chão (0 sem nenhum). */
+    private static int nivelDaLuzDoFeixe(ServerLevel level, OvniEntity ovni) {
+        int maior = 0;
+        for (int dx = -4; dx <= 4; dx++) {
+            for (int dz = -4; dz <= 4; dz++) {
+                int x = ovni.getBlockX() + dx;
+                int z = ovni.getBlockZ() + dz;
+                BlockState estado = level.getBlockState(new BlockPos(x, level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z), z));
+                if (estado.is(Blocks.LIGHT)) maior = Math.max(maior, estado.getValue(net.minecraft.world.level.block.LightBlock.LEVEL));
+            }
+        }
+        return maior;
+    }
+
+    /**
+     * As regras de tempo, sem mundo: 10 s por padrão e 15 s no /ovni perto; o intervalo deixa o feixe ligado no máximo
+     * ~1/3 do tempo, em qualquer duração do config; a entrada e a saída levam ~1 s, e a luz vai de fraca a 15 e volta.
+     */
+    private static void confereRegrasDoFeixe() {
+        confere(OvniConfig.DURACAO_FEIXE.getDefault() == 10, "o feixe devia durar 10 s por padrão: " + OvniConfig.DURACAO_FEIXE.getDefault());
+        confere(RegrasFeixe.duracaoTicks(false) == OvniConfig.DURACAO_FEIXE.get() * 20, "a duração do feixe não é a do config");
+        confere(RegrasFeixe.duracaoTicks(true) == 300, "no /ovni perto o feixe devia durar 15 s: " + RegrasFeixe.duracaoTicks(true));
+        for (int segundos = 3; segundos <= 30; segundos++) {
+            int d = segundos * 20;
+            double fracao = d / (double) (d + RegrasFeixe.intervaloMinimo(d));
+            confere(fracao <= 1.0 / 3.0 + 1.0E-9, "com " + segundos + " s, o feixe fica ligado " + Math.round(fracao * 100) + "% do tempo");
+            confere(RegrasFeixe.intervaloMinimo(d) >= 300, "o intervalo entre feixes ficou curto demais com " + segundos + " s");
+        }
+        RandomSource sorteio = RandomSource.create(42L);
+        for (int i = 0; i < 200; i++) {
+            int intervalo = RegrasFeixe.intervalo(200, sorteio);
+            confere(intervalo >= RegrasFeixe.intervaloMinimo(200) && intervalo < RegrasFeixe.intervaloMinimo(200) + RegrasFeixe.intervaloExtra(200),
+                    "intervalo sorteado fora da faixa: " + intervalo);
+        }
+        float f = 0.0F;
+        for (int t = 1; t <= RegrasFeixe.TRANSICAO_TICKS; t++) {
+            f = RegrasFeixe.transicao(f, true);
+            if (t < RegrasFeixe.TRANSICAO_TICKS) confere(f > 0.0F && f < 1.0F, "a entrada do feixe acabou antes da hora, no tick " + t);
+        }
+        confere(f == 1.0F && RegrasFeixe.TRANSICAO_TICKS == 20, "a entrada do feixe não leva ~1 s");
+        for (int t = 1; t <= RegrasFeixe.TRANSICAO_TICKS; t++) f = RegrasFeixe.transicao(f, false);
+        confere(f == 0.0F, "a saída do feixe não leva ~1 s");
+        confere(RegrasFeixe.forca(0, 200) == 0.0F && RegrasFeixe.forca(100, 100) == 1.0F && RegrasFeixe.forca(180, 0) == 0.0F,
+                "a força do feixe no servidor não vai de 0 a 1 e volta");
+        for (int t = 1; t <= RegrasFeixe.TRANSICAO_TICKS; t++) {
+            confere(RegrasFeixe.forca(t, 200) >= RegrasFeixe.forca(t - 1, 200), "a força cai na entrada, no tick " + t);
+        }
+        confere(RegrasFeixe.nivelDaLuz(0.0F) == 1 && RegrasFeixe.nivelDaLuz(1.0F) == 15, "a luz do feixe não vai de 1 a 15");
+    }
+
+    /**
+     * O grão de luz (partícula ovni:grao_feixe): a textura é pequena, branca e redonda, com a borda sumindo (sem cantos
+     * acesos); o cliente não usa mais o pó do vanilla (quadrado, cinza ao envelhecer) e, em volta da câmera, só o grão.
+     */
+    private static void confereGraoDoFeixe() {
+        var arquivo = net.neoforged.fml.ModList.get().getModFileById(OvniMod.MODID).getFile();
+        confere(Files.exists(arquivo.findResource("assets", "ovni", "particles", "grao_feixe.json")), "falta assets/ovni/particles/grao_feixe.json");
+        java.awt.image.BufferedImage grao = lerImagem(arquivo.findResource("assets", "ovni", "textures", "particle", "grao_feixe.png"));
+        confere(grao.getWidth() <= 16 && grao.getHeight() <= 16, "a textura do grão é grande demais: " + grao.getWidth() + "x" + grao.getHeight());
+        int lado = grao.getWidth();
+        int meio = grao.getRGB(lado / 2, lado / 2);
+        confere((meio >>> 24) > 200, "o grão não é aceso no meio");
+        for (int[] canto : new int[][] {{0, 0}, {lado - 1, 0}, {0, lado - 1}, {lado - 1, lado - 1}, {0, lado / 2}, {lado / 2, 0}}) {
+            confere((grao.getRGB(canto[0], canto[1]) >>> 24) == 0, "o grão não é redondo: borda acesa em " + canto[0] + ", " + canto[1]);
+        }
+        for (int y = 0; y < lado; y++) {
+            for (int x = 0; x < lado; x++) {
+                int p = grao.getRGB(x, y);
+                if ((p >>> 24) > 0) confere((p & 0xFFFFFF) == 0xFFFFFF, "o grão tem cor (devia ser branco, tingido no código) em " + x + ", " + y);
+            }
+        }
+        try {
+            Path classe = arquivo.findResource("com", "tiago", "ovni", "cliente", "DentroDoFeixeCliente.class");
+            String bytes = new String(Files.readAllBytes(classe), java.nio.charset.StandardCharsets.ISO_8859_1);
+            confere(!bytes.contains("DustParticleOptions"), "o cliente do feixe ainda usa o pó do vanilla (borrões cinza)");
+            var cliente = lerClasse(classe);
+            Set<String> emVolta = referencias(metodo(cliente, "graosEmVolta", null));
+            confere(emVolta.contains("GRAO_FEIXE") && !emVolta.contains("END_ROD"), "em volta da câmera devia sair só o grão pequeno: " + emVolta);
+        } catch (java.io.IOException e) {
+            throw new GameTestAssertException("não deu para ler a classe do cliente do feixe: " + e);
         }
     }
 

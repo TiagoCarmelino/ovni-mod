@@ -7,12 +7,12 @@ Enquanto ele está lá, **as sombras ganham vida**:
 - **Escuridão**: pulsos do efeito Escuridão, só com a nave longe (a mais de 130 blocos). Com ela perto ou em cima, nada escurece a tela. O mod não desenha nenhuma vinheta nem nenhum escurecimento na tela, e a vinheta do próprio Minecraft (as bordas escuras dos gráficos "Fancy" em lugares escuros) fica sempre desligada com o mod instalado.
 - **Luzes que apagam**: tochas e lanternas em volta se apagam e ficam no lugar, só que apagadas, soltando fumaça. Para reacender, clique com o botão direito usando um isqueiro ou uma tocha. Quebrar uma tocha apagada devolve a tocha normal.
 - **Figuras de sombra**: aparecem no escuro, atrás de você, e ficam encarando. Se você olha, elas se desfazem em fumaça. Se você **não** olha, elas vão chegando mais perto... e quando estão perto você ouve um coração batendo. Se uma chegar colada em você, ela te dá um susto.
-- **Feixe**. De vez em quando, o núcleo se acende e projeta uma coluna branco-azulada, da largura da abertura, até o terreno. Blocos de luz invisíveis iluminam a coluna e um círculo de ~49 blocos de diâmetro no chão. A iluminação some quando o feixe termina. Por fora, faixas de luz sobem pela coluna em espiral, devagar.
-- **Dentro do feixe**: quem entra na luz (a câmera dentro do cone) não vê mais o miolo sólido da coluna. Em ~0,5 s, ele dá lugar a faixas branco-azuladas subindo em espiral nas paredes do cone, poeira e brilhos subindo em volta, um brilho leve nas bordas da tela e raios verticais suaves. O zumbido fica mais forte e mais grave. Tudo isso só soma luz, nunca escurece a tela. Ao sair, volta ao normal no mesmo tempo.
+- **Feixe**. De vez em quando, o núcleo se acende e projeta uma coluna branco-azulada, da largura da abertura, até o terreno, por ~10 s (15 s no `/ovni perto`). Ela acende e apaga suave, em ~1 s, e entre um feixe e outro passam pelo menos 20 s (o feixe fica ligado no máximo ~1/3 do tempo). Blocos de luz invisíveis iluminam a coluna e um círculo de ~49 blocos de diâmetro no chão, acendendo e apagando junto com o feixe. Por fora, faixas de luz sobem pela coluna em espiral, devagar.
+- **Dentro do feixe**: quem entra na luz (a câmera dentro do cone) não vê mais o miolo sólido da coluna. Em ~0,5 s, ele dá lugar a faixas branco-azuladas subindo em espiral, fortes perto do meio da coluna e sumindo na borda e na frente do casco (para a nave aparecer), grãozinhos de luz subindo em volta, um brilho leve nas bordas da tela e raios verticais suaves. O zumbido fica mais forte e mais grave. Sem shader, a espiral e o brilho da tela saem mais fracos (o vanilla soma luz mais forte). Tudo isso só soma luz, nunca escurece a tela. Ao sair, volta ao normal no mesmo tempo.
 
 Ele também deixa **provas** de que passou:
 
-- **Abdução**: com o feixe ligado, vacas, ovelhas, porcos, galinhas e cavalos sem dono que estão na luz flutuam devagar, girando, sobem pela coluna e somem ao chegar na nave, com um brilho e um som curto. No máximo 3 por feixe. Ele nunca leva animais com nome, domesticados ou com dono, presos na corda, montados ou com sela, nem bichos de outros mods.
+- **Abdução**: com o feixe ligado, vacas, ovelhas, porcos, galinhas e cavalos sem dono que estão na luz flutuam devagar, girando, sobem pela coluna e somem ao chegar na nave, com um brilho e um som curto. No máximo 3 por aparição (somando todos os feixes). Ele nunca leva animais com nome, domesticados ou com dono, presos na corda, montados ou com sela, nem bichos de outros mods.
 - **Marcas no chão**: quando ele vai embora, onde o feixe bateu fica um círculo de grama queimada (terra grossa, com um anel de podzol na borda), sem flores nem grama alta. Às vezes (30%) o círculo tem um desenho de anéis e linhas retas. Numa plantação nada queima: o desenho "deita" o trigo (vira broto de novo) e o anel fica só com a terra arada. A marca só mexe em grama, terra, flores e plantações, nunca em blocos colocados, e nada muda a até 8 blocos de baús e camas.
 
 Nada disso machuca você nem destrói construções. É só clima de terror.
@@ -55,7 +55,7 @@ Abra três terminais, nesta ordem: `.\gradlew.bat runServer` (espere o "Done"), 
 
 ## Testes automáticos
 
-`.\gradlew.bat runGameTestServer` roda 21 testes da raridade, da superfície, de um OVNI por vez, das sombras no grupo, da abdução, das marcas no chão, do `/ovni perto`, da fuga, do casco, da tela, dos sons e de dentro do feixe, num servidor sem janela (pasta `run-gametest/`). Não precisa aceitar o EULA. No fim do log aparece `All 21 required tests passed :)` ou a lista dos que falharam. Os testes ficam em `src/gametest/` e não entram no `.jar` do mod.
+`.\gradlew.bat runGameTestServer` roda 22 testes da raridade, da superfície, de um OVNI por vez, das sombras no grupo, da abdução, das marcas no chão, do `/ovni perto`, da fuga, do casco, da tela, dos sons, de dentro do feixe e da duração do feixe, num servidor sem janela (pasta `run-gametest/`). Não precisa aceitar o EULA. No fim do log aparece `All 22 required tests passed :)` ou a lista dos que falharam. Os testes ficam em `src/gametest/` e não entram no `.jar` do mod.
 
 ## Colocar no seu modpack do CurseForge
 
@@ -84,10 +84,11 @@ Também dá pra mudar dentro do jogo: **Mods → OVNI → Config**.
 | `chegarMaisPerto` | sim | Enquanto você não encara, ele vem chegando mais perto (só com `distanciaObservacao` acima de 120) |
 | `segundosAteFugir` | 3 | Quanto tempo encarando até ele fugir |
 | `luzDoFeixe` | sim | Coloca blocos temporários de luz no chão e na coluna do feixe |
+| `duracaoFeixeSegundos` | 10 | Quanto cada feixe dura (3 a 30), com ~1 s de entrada e de saída; o intervalo até o próximo cresce junto |
 | `apagarLuzes`, `escuridao`, `figurasDeSombra`, `sustoDaSombra` | sim | Liga e desliga cada efeito |
 | `luzesVoltamSozinhas` | não | Se as tochas apagadas reacendem sozinhas depois de alguns segundos |
 | `abducao` | sim | O feixe leva animais de fazenda (só os do Minecraft, da lista abaixo) |
-| `abducaoMaximoPorFeixe` | 3 | Máximo de animais levados em cada feixe |
+| `abducaoMaximoPorAparicao` | 3 | Máximo de animais levados em cada aparição da nave |
 | `abducaoAnimais` | cow, sheep, pig, chicken, horse | Quais animais podem ser levados. Só vale o Minecraft vanilla: nomes de outros mods são ignorados |
 | `marcasNoChao` | sim | Deixa um círculo queimado onde o feixe bateu, quando a nave vai embora |
 | `chanceDesenho` | 30% | Chance de a marca ter um desenho geométrico |
@@ -162,6 +163,7 @@ Para silenciar uma camada, deixe a lista vazia: `"sounds": []`.
 src/main/java/com/tiago/ovni/
   OvniMod.java            classe principal (registra tudo)
   ModEntidades.java       registro das entidades OVNI e Sombra
+  ModParticulas.java      registro da partícula ovni:grao_feixe (o grão de luz do feixe)
   bloco/                  tochas e lanternas apagadas (ModBlocos registra; sem item)
   OvniConfig.java         opções do arquivo de config
   entidade/
@@ -171,7 +173,8 @@ src/main/java/com/tiago/ovni/
     SombraEntity.java     comportamento da sombra (encarar, chegar perto, sumir)
     Visao.java            "o jogador está olhando?", sons e partículas de longe
     SonsDaNave.java       regras dos sons da presença (volumes, fade, sinal) e o "travou" para o grupo
-    DentroDoFeixe.java    regras de quando a câmera está dentro do feixe (cone, transição, tela, som)
+    DentroDoFeixe.java    regras de quando a câmera está dentro do feixe (cone, transição, espiral, tela, som)
+    RegrasFeixe.java      tempo do feixe (duração, entrada e saída suaves, intervalo, luz)
   evento/
     EventosOvni.java      quando o OVNI aparece sozinho
     Sombras.java          onde as sombras aparecem
@@ -182,7 +185,8 @@ src/main/java/com/tiago/ovni/
     OvniModel.java        malha triangular com chanfros, placas, três luzes e núcleo
     OvniRenderer.java     desenho do casco e das lentes emissivas, com balanço sutil
     FeixeRenderer.java    feixe: núcleo opaco + brilho translúcido por fora, faixas em espiral por dentro
-    DentroDoFeixeCliente.java  dentro do feixe: transição, poeira subindo e brilho na tela
+    DentroDoFeixeCliente.java  dentro do feixe: transição, grãos de luz subindo e brilho na tela
+    GraoFeixe.java        partícula ovni:grao_feixe (pontinho de luz pequeno e suave)
     EfeitosFuga.java      rastro do disparo e brilhinho de quatro pontas (camada da GUI)
     Shaders.java          detecta o Iris (opcional) para o modo de feixe compatível
     SombraRenderer.java   desenho da sombra (escura, translúcida, olhos brilhando)

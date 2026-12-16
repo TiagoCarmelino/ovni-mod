@@ -176,7 +176,7 @@ public final class EfeitosFuga {
             if (encoberto(mc, base.add(0.0, FormaOvni.Y_VENTRE, 0.0))) continue;
             float carga = ovni.progressoCarga(parcial);
             float tempo = ovni.tickCount + parcial;
-            boolean feixe = ovni.soltandoFeixe();
+            float feixe = ovni.feixeVisivel() ? ovni.forcaDoFeixe(parcial) : 0.0F;
             for (OvniModel.LuzTela luz : OvniModel.luzesTela()) {
                 Vec3 pos = base.add(OvniRenderer.inclinar(ovni, luz.posicao(), carga));
                 if (luz.normal().dot(camera.subtract(pos)) <= 0.0) continue;

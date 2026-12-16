@@ -168,7 +168,7 @@ public final class SonsNave {
 
         private void posicionar() {
             // Dentro do feixe: o som chega mais perto do ouvido (mais forte) e mais grave (abafado).
-            float dentro = DentroDoFeixeCliente.fator(this.ovni.getId(), 1.0F);
+            float dentro = DentroDoFeixeCliente.fatorComFeixe(this.ovni.getId(), 1.0F);
             Vec3 pos = SonsDaNave.naDirecao(ouvido(Minecraft.getInstance()), emissor(this.ovni),
                     DentroDoFeixe.distanciaDoSom(dentro));
             this.pitch = DentroDoFeixe.tomDoSom(dentro);

@@ -59,6 +59,9 @@ public class GerarTexturasOvni {
         misc.mkdirs();
         ImageIO.write(estrela(), "png", new File(misc, "brilho_estrela.png"));
         ImageIO.write(halo(), "png", new File(misc, "brilho_halo.png"));
+        File particulas = new File(raiz, "particle");
+        particulas.mkdirs();
+        ImageIO.write(grao(), "png", new File(particulas, "grao_feixe.png"));
 
         File blocos = new File(raiz, "block");
         blocos.mkdirs();
@@ -561,6 +564,23 @@ public class GerarTexturasOvni {
                 int vermelho = (int) (190 + 65 * miolo);
                 int verde = (int) (222 + 33 * miolo);
                 textura.setRGB(x, y, (int) Math.round(255 * i) << 24 | lim(vermelho) << 16 | lim(verde) << 8 | 255);
+            }
+        }
+        return textura;
+    }
+
+    /**
+     * Grão de luz do feixe (partícula ovni:grao_feixe): um pontinho redondo, branco, com a borda sumindo suave no alfa.
+     * 16 × 16, sem nada de quadrado (o pó do vanilla é quadrado e fica cinza ao envelhecer).
+     */
+    private static BufferedImage grao() {
+        int lado = 16;
+        BufferedImage textura = new BufferedImage(lado, lado, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < lado; y++) {
+            for (int x = 0; x < lado; x++) {
+                double r = Math.hypot((x + 0.5) / (lado / 2.0) - 1.0, (y + 0.5) / (lado / 2.0) - 1.0);
+                double i = Math.exp(-Math.pow(r / 0.45, 2.0)) * (1.0 - suavizar(0.7, 0.92, r));
+                textura.setRGB(x, y, (int) Math.round(255 * i) << 24 | 0xFFFFFF);
             }
         }
         return textura;
