@@ -7,6 +7,7 @@ import com.tiago.ovni.cliente.CamadasTela;
 import com.tiago.ovni.OvniConfig;
 import com.tiago.ovni.OvniMod;
 import com.tiago.ovni.entidade.Abducao;
+import com.tiago.ovni.entidade.DentroDoFeixe;
 import com.tiago.ovni.entidade.FormaOvni;
 import com.tiago.ovni.entidade.OvniEntity;
 import com.tiago.ovni.entidade.SombraEntity;
@@ -1641,6 +1642,231 @@ public final class TestesOvni {
 
     private static double distanciaHorizontal(Entity a, Entity b) {
         return Math.hypot(a.getX() - b.getX(), a.getZ() - b.getZ());
+    }
+
+    // =====================================================================
+    // 21. Dentro do feixe: detecção da câmera, transição, nada que escureça e as texturas
+    // =====================================================================
+
+    @GameTest(template = PALCO, skyAccess = true, batch = "ovni_21_dentro_do_feixe", timeoutTicks = 100)
+    public static void dentroDoFeixeDetectaACameraENaoEscurece(GameTestHelper h) {
+        preparar(h, MEIA_NOITE);
+        confereDeteccaoDoFeixe();
+        confereTransicaoDoFeixe();
+        float piorQueda = confereTelaDentroDoFeixe();
+        confereCodigoDoFeixe();
+        confereTexturasDoFeixe();
+        OvniMod.LOGGER.info("[OVNI teste] dentro do feixe: maior queda de brilho na tela {}", piorQueda);
+        terminar(h);
+    }
+
+    /**
+     * O cone do feixe (raio {@code RAIO_EMISSOR} na saída, {@code RAIO_FEIXE_NO_CHAO} no chão), com a nave a 80 blocos
+     * do chão, como no padrão e no /ovni perto. A câmera é dada relativa à origem da nave.
+     */
+    private static void confereDeteccaoDoFeixe() {
+        double fundo = -80.0;
+        double olho = fundo + 1.62;
+        double topo = FormaOvni.Y_EMISSOR;
+        confere(DentroDoFeixe.dentro(new Vec3(0, olho, 0), fundo, false), "a câmera no centro do feixe, no chão, não conta como dentro");
+        confere(DentroDoFeixe.dentro(new Vec3(20, olho, 0), fundo, false), "a câmera a 20 blocos do eixo, no chão, não conta como dentro");
+        confere(DentroDoFeixe.dentro(new Vec3(0, topo - 1, 0), fundo, false), "a câmera logo abaixo do emissor não conta como dentro");
+        confere(DentroDoFeixe.dentro(new Vec3(0, -40, 0), fundo, false), "a câmera no meio da coluna não conta como dentro");
+        confere(!DentroDoFeixe.dentro(new Vec3(0, topo + 1, 0), fundo, false), "a câmera acima do emissor (dentro da nave) conta como dentro do feixe");
+        confere(!DentroDoFeixe.dentro(new Vec3(0, fundo - 2, 0), fundo, false), "a câmera 2 blocos abaixo do chão do feixe conta como dentro");
+        // É um cone: a um raio que cabe no chão, perto do emissor já é fora.
+        double largo = FormaOvni.RAIO_EMISSOR + 3;
+        confere(DentroDoFeixe.dentro(new Vec3(0, olho, largo), fundo, false), "a " + largo + " blocos do eixo, no chão, devia ser dentro");
+        confere(!DentroDoFeixe.dentro(new Vec3(0, topo - 0.6, largo), fundo, false), "a " + largo + " blocos do eixo, perto do emissor, devia ser fora");
+        // Histerese de meio bloco na borda, para não piscar.
+        double borda = DentroDoFeixe.raioNaAltura(olho, fundo);
+        confere(Math.abs(borda - Mth.lerp((topo - olho) / (topo - fundo), FormaOvni.RAIO_EMISSOR, FormaOvni.RAIO_FEIXE_NO_CHAO)) < 1.0E-6,
+                "o raio do cone na altura do olho está errado: " + borda);
+        confere(!DentroDoFeixe.dentro(new Vec3(borda + 0.3, olho, 0), fundo, false), "fora do feixe, a 0,3 bloco além da borda já conta como dentro");
+        confere(DentroDoFeixe.dentro(new Vec3(borda + 0.3, olho, 0), fundo, true), "dentro do feixe, sair 0,3 bloco além da borda já conta como fora (sem histerese)");
+        confere(!DentroDoFeixe.dentro(new Vec3(borda + 0.6, olho, 0), fundo, true), "a 0,6 bloco além da borda ainda conta como dentro");
+        confere(!DentroDoFeixe.dentro(new Vec3(borda - 0.3, olho, 0), fundo, false), "entrar só 0,3 bloco já conta como dentro (sem histerese)");
+        confere(DentroDoFeixe.dentro(new Vec3(borda - 0.6, olho, 0), fundo, false), "a 0,6 bloco para dentro da borda ainda conta como fora");
+        // Sem coluna (o chão encostado no emissor), nunca é dentro.
+        confere(!DentroDoFeixe.dentro(new Vec3(0, topo - 0.01, 0), topo - 0.05, false), "um feixe sem altura conta como dentro");
+    }
+
+    /** Entrada e saída em exatamente 10 ticks (~0,5 s), e as curvas de cada parte do visual e do som. */
+    private static void confereTransicaoDoFeixe() {
+        float f = 0.0F;
+        for (int t = 1; t <= DentroDoFeixe.TRANSICAO_TICKS; t++) {
+            f = DentroDoFeixe.transicao(f, true);
+            if (t < DentroDoFeixe.TRANSICAO_TICKS) confere(f > 0.0F && f < 1.0F, "a entrada no feixe acabou antes da hora, no tick " + t + ": " + f);
+        }
+        confere(f == 1.0F, "a entrada no feixe não chegou a 1 em " + DentroDoFeixe.TRANSICAO_TICKS + " ticks: " + f);
+        for (int t = 1; t <= DentroDoFeixe.TRANSICAO_TICKS; t++) {
+            f = DentroDoFeixe.transicao(f, false);
+            if (t < DentroDoFeixe.TRANSICAO_TICKS) confere(f > 0.0F && f < 1.0F, "a saída do feixe acabou antes da hora, no tick " + t + ": " + f);
+        }
+        confere(f == 0.0F, "a saída do feixe não voltou a 0 em " + DentroDoFeixe.TRANSICAO_TICKS + " ticks: " + f);
+        confere(DentroDoFeixe.TRANSICAO_TICKS == 10, "a transição não é mais de ~0,5 s: " + DentroDoFeixe.TRANSICAO_TICKS + " ticks");
+
+        // Fora: núcleo e cascas inteiros, nada de dentro, som normal. Dentro: o contrário.
+        confere(DentroDoFeixe.escalaDoNucleo(0) == 1 && DentroDoFeixe.escalaDoNucleo(1) == 0, "o núcleo não vai de inteiro (fora) a sumido (dentro)");
+        confere(DentroDoFeixe.alfaDaCasca(0) == 1 && DentroDoFeixe.alfaDaCasca(1) == 0, "as cascas não vão de inteiras (fora) a apagadas (dentro)");
+        confere(DentroDoFeixe.brilhoDentro(0) == 0 && DentroDoFeixe.brilhoDentro(1) == 1, "as faces de dentro não vão de 0 (fora) a 1 (dentro)");
+        confere(Math.abs(DentroDoFeixe.distanciaDoSom(0) - SonsDaNave.DISTANCIA_DO_OUVIDO) < 1.0E-9, "fora do feixe, o zumbido não fica a 6 blocos do ouvido");
+        confere(DentroDoFeixe.distanciaDoSom(1) < 2.0, "dentro do feixe, o zumbido não chega perto do ouvido: " + DentroDoFeixe.distanciaDoSom(1));
+        confere(DentroDoFeixe.tomDoSom(0) == 1.0F && DentroDoFeixe.tomDoSom(1) < 0.9F, "o zumbido não fica mais grave dentro do feixe");
+        float antes = -1;
+        for (int k = 0; k <= 100; k++) {
+            float x = k / 100.0F;
+            float brilho = DentroDoFeixe.brilhoDentro(x);
+            confere(brilho >= antes, "a transição volta para trás em " + x);
+            antes = brilho;
+            confere(Math.abs(DentroDoFeixe.escalaDoNucleo(x) + brilho - 1) < 1.0E-6, "o núcleo e as faces de dentro não trocam juntos em " + x);
+        }
+    }
+
+    /**
+     * A camada de tela de dentro do feixe (brilho nas bordas e raios verticais) só soma luz: os alfas ficam entre 0 e o
+     * teto de cada parte, zeram fora do feixe, e passados pela mistura aditiva das camadas, com a cor que ela usa, não
+     * deixam nenhum canal mais escuro. Devolve a maior queda encontrada (tem de ser 0).
+     */
+    private static float confereTelaDentroDoFeixe() {
+        float[] cor = {205 / 255.0F, 228 / 255.0F, 1.0F};
+        float piorQueda = 0.0F;
+        for (int k = 0; k <= 20; k++) {
+            float fator = k / 20.0F;
+            for (int d = 0; d <= 40; d++) {
+                float distancia = d / 40.0F * DentroDoFeixe.LARGURA_BORDA * 1.5F;
+                float borda = DentroDoFeixe.alfaDaBorda(distancia, fator);
+                confere(borda >= 0 && borda <= DentroDoFeixe.ALFA_BORDA + 1.0E-6F, "brilho da borda fora do limite: " + borda);
+                if (distancia >= DentroDoFeixe.LARGURA_BORDA) confere(borda == 0, "o brilho da borda passa da largura dele: " + borda);
+                if (fator == 0) confere(borda == 0, "fora do feixe, a borda ainda brilha: " + borda);
+                for (int l = -10; l <= 10; l++) {
+                    for (int p = 0; p <= 4; p++) {
+                        float raio = DentroDoFeixe.alfaDoRaio(l / 10.0F, d / 40.0F, p / 4.0F, fator);
+                        confere(raio >= 0 && raio <= DentroDoFeixe.ALFA_RAIO + 1.0E-6F, "raio vertical fora do limite: " + raio);
+                        if (fator == 0 || Math.abs(l) == 10) confere(raio == 0, "o raio vertical brilha onde não devia: " + raio);
+                        // Pior caso: canto da tela (duas bordas) com um raio por cima, em cada canal e em cada fundo.
+                        float alfa = 2 * borda + raio;
+                        confere(alfa <= 1, "a camada de dentro do feixe passa de alfa 1: " + alfa);
+                        for (float canal : cor) {
+                            for (int t = 0; t <= 10; t++) {
+                                float tela = t / 10.0F;
+                                piorQueda = Math.max(piorQueda, tela - CamadasTela.misturar(tela, canal, alfa));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        confere(piorQueda <= 1.0E-6F, "a camada de dentro do feixe escurece a tela em " + piorQueda);
+        return piorQueda;
+    }
+
+    /**
+     * Lido com ASM (as classes são de cliente): a camada de tela de dentro do feixe é desenhada depois de a mistura
+     * aditiva ligar e antes de ela voltar ao normal, e não troca a mistura; as faces de dentro usam a textura em espiral
+     * no tipo das luzes da nave (aditivo, sem gravar profundidade); o renderizador do feixe usa o fator de dentro.
+     */
+    private static void confereCodigoDoFeixe() {
+        var arquivo = net.neoforged.fml.ModList.get().getModFileById(OvniMod.MODID).getFile();
+        var fuga = lerClasse(arquivo.findResource("com", "tiago", "ovni", "cliente", "EfeitosFuga.class"));
+        int liga = -1;
+        int tela = -1;
+        int volta = -1;
+        int i = 0;
+        for (var instrucao : metodo(fuga, "desenhar", null).instructions) {
+            if (instrucao instanceof org.objectweb.asm.tree.MethodInsnNode c) {
+                if (c.name.equals("blendFunc") && liga < 0) liga = i;
+                if (c.name.equals("desenharTela") && c.owner.endsWith("DentroDoFeixeCliente")) tela = i;
+                if (c.name.equals("defaultBlendFunc")) volta = i;
+            }
+            i++;
+        }
+        confere(tela >= 0, "a EfeitosFuga não desenha mais a camada de dentro do feixe");
+        confere(liga >= 0 && liga < tela && tela < volta,
+                "a camada de dentro do feixe não fica entre a mistura aditiva e a volta ao normal (" + liga + ", " + tela + ", " + volta + ")");
+
+        var cliente = lerClasse(arquivo.findResource("com", "tiago", "ovni", "cliente", "DentroDoFeixeCliente.class"));
+        for (var m : cliente.methods) {
+            for (String nome : referencias(m)) {
+                confere(!nome.startsWith("blendFunc") && !nome.equals("defaultBlendFunc") && !nome.equals("setShaderColor"),
+                        "a DentroDoFeixeCliente." + m.name + " troca a mistura ou a cor da tela (" + nome + ")");
+            }
+        }
+
+        var feixe = lerClasse(arquivo.findResource("com", "tiago", "ovni", "cliente", "FeixeRenderer.class"));
+        var estatico = metodo(feixe, "<clinit>", null);
+        boolean espiral = false;
+        for (var instrucao : estatico.instructions) {
+            if (instrucao instanceof org.objectweb.asm.tree.LdcInsnNode ldc && "textures/entity/ovni_feixe_espiral.png".equals(ldc.cst)) espiral = true;
+        }
+        confere(espiral, "o FeixeRenderer não usa mais a textura em espiral");
+        confere(referencias(estatico).contains("luzes"), "as faces de dentro do feixe não usam o tipo das luzes (aditivo)");
+        Set<String> desenhar = referencias(metodo(feixe, "desenhar", null));
+        for (String regra : new String[] {"escalaDoNucleo", "alfaDaCasca", "brilhoDentro"}) {
+            confere(desenhar.contains(regra), "o FeixeRenderer.desenhar não usa mais a regra " + regra);
+        }
+
+        var tipos = lerClasse(arquivo.findResource("com", "tiago", "ovni", "cliente", "TiposNave.class"));
+        Set<String> luzes = referencias(metodo(tipos, "luzes", null));
+        confere(luzes.contains("ADDITIVE_TRANSPARENCY"), "o tipo das luzes não é mais aditivo: " + luzes);
+        confere(luzes.contains("COLOR_WRITE") && !luzes.contains("COLOR_DEPTH_WRITE"), "o tipo das luzes grava profundidade: " + luzes);
+    }
+
+    /**
+     * A textura em espiral existe, é pré-multiplicada (nenhum canal passa do alfa, para o aditivo somar só a luz
+     * certa) e emenda nos dois sentidos; o núcleo continua todo opaco (o Bliss mostra lixo com alfa parcial) e as
+     * cascas não passam do alfa 0,42.
+     */
+    private static void confereTexturasDoFeixe() {
+        var arquivo = net.neoforged.fml.ModList.get().getModFileById(OvniMod.MODID).getFile();
+        java.awt.image.BufferedImage espiral = lerImagem(arquivo.findResource("assets", "ovni", "textures", "entity", "ovni_feixe_espiral.png"));
+        int w = espiral.getWidth();
+        int a = espiral.getHeight();
+        int maiorAlfa = 0;
+        int maiorSalto = 0;
+        for (int y = 0; y < a; y++) {
+            for (int x = 0; x < w; x++) {
+                int p = espiral.getRGB(x, y);
+                int alfa = p >>> 24;
+                maiorAlfa = Math.max(maiorAlfa, alfa);
+                int canal = Math.max(p >> 16 & 0xFF, Math.max(p >> 8 & 0xFF, p & 0xFF));
+                confere(canal <= alfa + 1, "a textura em espiral não é pré-multiplicada em " + x + ", " + y);
+                if (x + 1 < w) maiorSalto = Math.max(maiorSalto, Math.abs(alfa - (espiral.getRGB(x + 1, y) >>> 24)));
+                if (y + 1 < a) maiorSalto = Math.max(maiorSalto, Math.abs(alfa - (espiral.getRGB(x, y + 1) >>> 24)));
+            }
+        }
+        confere(maiorAlfa > 200, "a textura em espiral ficou apagada: alfa máximo " + maiorAlfa);
+        for (int y = 0; y < a; y++) {
+            int salto = Math.abs((espiral.getRGB(0, y) >>> 24) - (espiral.getRGB(w - 1, y) >>> 24));
+            confere(salto <= maiorSalto, "a textura em espiral não emenda na volta, na linha " + y + " (" + salto + " > " + maiorSalto + ")");
+        }
+        for (int x = 0; x < w; x++) {
+            int salto = Math.abs((espiral.getRGB(x, 0) >>> 24) - (espiral.getRGB(x, a - 1) >>> 24));
+            confere(salto <= maiorSalto, "a textura em espiral não emenda em cima e embaixo, na coluna " + x + " (" + salto + " > " + maiorSalto + ")");
+        }
+
+        java.awt.image.BufferedImage nucleo = lerImagem(arquivo.findResource("assets", "ovni", "textures", "entity", "ovni_feixe_nucleo.png"));
+        for (int y = 0; y < nucleo.getHeight(); y++) {
+            for (int x = 0; x < nucleo.getWidth(); x++) {
+                confere(nucleo.getRGB(x, y) >>> 24 == 255, "o núcleo do feixe tem um pixel translúcido em " + x + ", " + y);
+            }
+        }
+        java.awt.image.BufferedImage casca = lerImagem(arquivo.findResource("assets", "ovni", "textures", "entity", "ovni_feixe.png"));
+        for (int y = 0; y < casca.getHeight(); y++) {
+            for (int x = 0; x < casca.getWidth(); x++) {
+                confere((casca.getRGB(x, y) >>> 24) <= 108, "a casca do feixe passou do alfa 0,42 em " + x + ", " + y);
+            }
+        }
+    }
+
+    private static java.awt.image.BufferedImage lerImagem(Path caminho) {
+        try (InputStream in = Files.newInputStream(caminho)) {
+            java.awt.image.BufferedImage imagem = javax.imageio.ImageIO.read(in);
+            if (imagem == null) throw new GameTestAssertException("não deu para ler a imagem " + caminho);
+            return imagem;
+        } catch (IOException e) {
+            throw new GameTestAssertException("não deu para ler " + caminho + ": " + e);
+        }
     }
 
     // =====================================================================

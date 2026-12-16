@@ -129,7 +129,8 @@ public final class EfeitosFuga {
             if (ovni.progressoCarga(parcial) > 0.0F) carregando.add(ovni);
             if (comShader) naves.add(ovni);
         }
-        if (RASTROS.isEmpty() && BRILHOS.isEmpty() && carregando.isEmpty() && naves.isEmpty()) return;
+        float dentro = DentroDoFeixeCliente.fatorMaximo(parcial);
+        if (RASTROS.isEmpty() && BRILHOS.isEmpty() && carregando.isEmpty() && naves.isEmpty() && dentro <= 0.0F) return;
         g.flush();
         long agora = Util.getMillis();
         Matrix4f tela = g.pose().last().pose();
@@ -147,6 +148,8 @@ public final class EfeitosFuga {
         desenharRastros(mc, tela, largura, altura, agora, parcial);
         desenharCargas(mc, carregando, tela, largura, altura, parcial);
         desenharBrilhos(mc, tela, largura, altura, agora);
+        // Dentro do feixe: brilho nas bordas e raios verticais, na mesma mistura aditiva.
+        if (dentro > 0.0F) DentroDoFeixeCliente.desenharTela(tela, largura, altura, parcial, mc.level.getGameTime() + parcial);
 
         RenderSystem.defaultBlendFunc();
         RenderSystem.disableBlend();

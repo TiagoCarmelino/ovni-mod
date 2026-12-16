@@ -7,7 +7,8 @@ Enquanto ele está lá, **as sombras ganham vida**:
 - **Escuridão**: pulsos do efeito Escuridão, só com a nave longe (a mais de 130 blocos). Com ela perto ou em cima, nada escurece a tela. O mod não desenha nenhuma vinheta nem nenhum escurecimento na tela, e a vinheta do próprio Minecraft (as bordas escuras dos gráficos "Fancy" em lugares escuros) fica sempre desligada com o mod instalado.
 - **Luzes que apagam**: tochas e lanternas em volta se apagam e ficam no lugar, só que apagadas, soltando fumaça. Para reacender, clique com o botão direito usando um isqueiro ou uma tocha. Quebrar uma tocha apagada devolve a tocha normal.
 - **Figuras de sombra**: aparecem no escuro, atrás de você, e ficam encarando. Se você olha, elas se desfazem em fumaça. Se você **não** olha, elas vão chegando mais perto... e quando estão perto você ouve um coração batendo. Se uma chegar colada em você, ela te dá um susto.
-- **Feixe**. De vez em quando, o núcleo se acende e projeta uma coluna branco-azulada, da largura da abertura, até o terreno. Blocos de luz invisíveis iluminam a coluna e um círculo de ~49 blocos de diâmetro no chão. A iluminação some quando o feixe termina.
+- **Feixe**. De vez em quando, o núcleo se acende e projeta uma coluna branco-azulada, da largura da abertura, até o terreno. Blocos de luz invisíveis iluminam a coluna e um círculo de ~49 blocos de diâmetro no chão. A iluminação some quando o feixe termina. Por fora, faixas de luz sobem pela coluna em espiral, devagar.
+- **Dentro do feixe**: quem entra na luz (a câmera dentro do cone) não vê mais o miolo sólido da coluna. Em ~0,5 s, ele dá lugar a faixas branco-azuladas subindo em espiral nas paredes do cone, poeira e brilhos subindo em volta, um brilho leve nas bordas da tela e raios verticais suaves. O zumbido fica mais forte e mais grave. Tudo isso só soma luz, nunca escurece a tela. Ao sair, volta ao normal no mesmo tempo.
 
 Ele também deixa **provas** de que passou:
 
@@ -54,7 +55,7 @@ Abra três terminais, nesta ordem: `.\gradlew.bat runServer` (espere o "Done"), 
 
 ## Testes automáticos
 
-`.\gradlew.bat runGameTestServer` roda 20 testes da raridade, da superfície, de um OVNI por vez, das sombras no grupo, da abdução, das marcas no chão, do `/ovni perto`, da fuga, do casco, da tela e dos sons, num servidor sem janela (pasta `run-gametest/`). Não precisa aceitar o EULA. No fim do log aparece `All 20 required tests passed :)` ou a lista dos que falharam. Os testes ficam em `src/gametest/` e não entram no `.jar` do mod.
+`.\gradlew.bat runGameTestServer` roda 21 testes da raridade, da superfície, de um OVNI por vez, das sombras no grupo, da abdução, das marcas no chão, do `/ovni perto`, da fuga, do casco, da tela, dos sons e de dentro do feixe, num servidor sem janela (pasta `run-gametest/`). Não precisa aceitar o EULA. No fim do log aparece `All 21 required tests passed :)` ou a lista dos que falharam. Os testes ficam em `src/gametest/` e não entram no `.jar` do mod.
 
 ## Colocar no seu modpack do CurseForge
 
@@ -170,6 +171,7 @@ src/main/java/com/tiago/ovni/
     SombraEntity.java     comportamento da sombra (encarar, chegar perto, sumir)
     Visao.java            "o jogador está olhando?", sons e partículas de longe
     SonsDaNave.java       regras dos sons da presença (volumes, fade, sinal) e o "travou" para o grupo
+    DentroDoFeixe.java    regras de quando a câmera está dentro do feixe (cone, transição, tela, som)
   evento/
     EventosOvni.java      quando o OVNI aparece sozinho
     Sombras.java          onde as sombras aparecem
@@ -179,7 +181,8 @@ src/main/java/com/tiago/ovni/
   cliente/
     OvniModel.java        malha triangular com chanfros, placas, três luzes e núcleo
     OvniRenderer.java     desenho do casco e das lentes emissivas, com balanço sutil
-    FeixeRenderer.java    feixe: núcleo opaco + brilho translúcido, no passe de sinalizador do Minecraft
+    FeixeRenderer.java    feixe: núcleo opaco + brilho translúcido por fora, faixas em espiral por dentro
+    DentroDoFeixeCliente.java  dentro do feixe: transição, poeira subindo e brilho na tela
     EfeitosFuga.java      rastro do disparo e brilhinho de quatro pontas (camada da GUI)
     Shaders.java          detecta o Iris (opcional) para o modo de feixe compatível
     SombraRenderer.java   desenho da sombra (escura, translúcida, olhos brilhando)

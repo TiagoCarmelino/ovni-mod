@@ -71,7 +71,8 @@ public final class OvniRenderer extends EntityRenderer<OvniEntity> {
         if (feixe && !sombra) {
             float fundo = (float) (entidade.chaoDoFeixe() - origem.y);
             Vec3 camera = this.entityRenderDispatcher.camera.getPosition().subtract(origem);
-            FeixeRenderer.desenhar(pose.last(), buffers, fundo, camera, tempo, Shaders.feixeCompativel());
+            FeixeRenderer.desenhar(pose.last(), buffers, fundo, camera, tempo, Shaders.feixeCompativel(),
+                    DentroDoFeixeCliente.fator(entidade.getId(), parcial));
         }
         super.render(entidade, rumo, parcial, pose, buffers, luz);
     }

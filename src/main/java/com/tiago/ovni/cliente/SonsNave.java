@@ -2,6 +2,7 @@ package com.tiago.ovni.cliente;
 
 import com.tiago.ovni.ModSons;
 import com.tiago.ovni.OvniConfig;
+import com.tiago.ovni.entidade.DentroDoFeixe;
 import com.tiago.ovni.entidade.FormaOvni;
 import com.tiago.ovni.entidade.OvniEntity;
 import com.tiago.ovni.entidade.SonsDaNave;
@@ -166,7 +167,11 @@ public final class SonsNave {
         }
 
         private void posicionar() {
-            Vec3 pos = SonsDaNave.naDirecao(ouvido(Minecraft.getInstance()), emissor(this.ovni));
+            // Dentro do feixe: o som chega mais perto do ouvido (mais forte) e mais grave (abafado).
+            float dentro = DentroDoFeixeCliente.fator(this.ovni.getId(), 1.0F);
+            Vec3 pos = SonsDaNave.naDirecao(ouvido(Minecraft.getInstance()), emissor(this.ovni),
+                    DentroDoFeixe.distanciaDoSom(dentro));
+            this.pitch = DentroDoFeixe.tomDoSom(dentro);
             this.x = pos.x;
             this.y = pos.y;
             this.z = pos.z;

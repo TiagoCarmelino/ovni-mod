@@ -54,6 +54,7 @@ public class GerarTexturasOvni {
         ImageIO.write(brilho, "png", new File(entidades, "ovni_brilho.png"));
         ImageIO.write(feixe(), "png", new File(entidades, "ovni_feixe.png"));
         ImageIO.write(nucleoFeixe(), "png", new File(entidades, "ovni_feixe_nucleo.png"));
+        ImageIO.write(espiralFeixe(), "png", new File(entidades, "ovni_feixe_espiral.png"));
         File misc = new File(raiz, "misc");
         misc.mkdirs();
         ImageIO.write(estrela(), "png", new File(misc, "brilho_estrela.png"));
@@ -432,7 +433,10 @@ public class GerarTexturasOvni {
         });
     }
 
-    /** U escolhe a densidade; V contém as faixas suaves que sobem pelo feixe. */
+    /**
+     * U escolhe a densidade; V contém as faixas suaves que sobem pelo feixe. O {@code FeixeRenderer} soma a volta
+     * em V, e as faixas (periódicas em V) viram uma espiral sutil. O alfa máximo continua 0,42.
+     */
     private static BufferedImage feixe() {
         int largura = 256;
         int altura = 128;
@@ -441,7 +445,8 @@ public class GerarTexturasOvni {
             double v = y * 2.0 * Math.PI / altura;
             for (int x = 0; x < largura; x++) {
                 double u = x / (double) (largura - 1);
-                int alfa = (int) Math.round(0.42 * 255 * u);
+                double faixa = 0.5 + 0.5 * Math.sin(2 * v);
+                int alfa = (int) Math.round(0.42 * 255 * u * (0.8 + 0.2 * faixa * faixa));
                 int c = (int) (228 + 11 * Math.sin(v + 4 * u) + 9 * Math.cos(3 * v - 2 * u)
                         + 6 * Math.sin(2 * v + 5 * u));
                 textura.setRGB(x, y, alfa << 24 | c << 16 | c << 8 | c);
@@ -451,7 +456,8 @@ public class GerarTexturasOvni {
     }
 
     /**
-     * Núcleo opaco do feixe: U dá a volta na coluna e V sobe com a animação.
+     * Núcleo opaco do feixe: U dá a volta na coluna e V sobe com a animação. Faixas diagonais sutis (frequências
+     * inteiras nos dois eixos, então a textura emenda) fazem uma espiral subindo.
      * O alfa fica sempre em 255, porque o núcleo grava profundidade e não pode ter buracos.
      */
     private static BufferedImage nucleoFeixe() {
@@ -462,9 +468,52 @@ public class GerarTexturasOvni {
             double v = y * 2.0 * Math.PI / altura;
             for (int x = 0; x < largura; x++) {
                 double u = x * 2.0 * Math.PI / largura;
-                double i = 0.9 + 0.05 * Math.sin(2 * v + u) + 0.04 * Math.cos(5 * v - 2 * u)
-                        + 0.03 * Math.sin(3 * u + v);
+                double espiral = 0.5 + 0.5 * Math.sin(2 * u + 3 * v);
+                double i = 0.86 + 0.1 * espiral * espiral + 0.03 * Math.sin(2 * v + u) + 0.02 * Math.cos(5 * v - 2 * u);
                 textura.setRGB(x, y, cor((int) (206 * i), (int) (231 * i), (int) Math.min(255, 262 * i)));
+            }
+        }
+        return textura;
+    }
+
+    /**
+     * Faces de dentro do feixe: faixas de luz branco-azuladas em diagonal (U dá a volta, V sobe), riscos finos e
+     * pontinhos de brilho. Desenhada aditiva (tipo {@code eyes}): RGB já multiplicado pela intensidade e alfa =
+     * intensidade (o Bliss descarta alfa abaixo de 0,102, então o fundo escuro some e fica só a luz). Todas as
+     * frequências são inteiras e os pontinhos dão a volta nas bordas, então a textura emenda nos dois sentidos.
+     */
+    private static BufferedImage espiralFeixe() {
+        int largura = 128;
+        int altura = 256;
+        BufferedImage textura = new BufferedImage(largura, altura, BufferedImage.TYPE_INT_ARGB);
+        double[][] brilhos = new double[largura][altura];
+        Random r = new Random(4242);
+        for (int n = 0; n < 70; n++) {
+            int cx = r.nextInt(largura);
+            int cy = r.nextInt(altura);
+            double forca = 0.35 + 0.55 * r.nextDouble();
+            for (int dy = -3; dy <= 3; dy++) {
+                for (int dx = -2; dx <= 2; dx++) {
+                    double d = Math.hypot(dx * 1.3, dy * 0.8);
+                    brilhos[Math.floorMod(cx + dx, largura)][Math.floorMod(cy + dy, altura)] += forca * Math.exp(-d * d);
+                }
+            }
+        }
+        for (int y = 0; y < altura; y++) {
+            double v = y * 2.0 * Math.PI / altura;
+            for (int x = 0; x < largura; x++) {
+                double u = x * 2.0 * Math.PI / largura;
+                double larga = Math.pow(0.5 + 0.5 * Math.sin(u + 2 * v), 3);
+                double fina = Math.pow(0.5 + 0.5 * Math.sin(3 * u + 6 * v + 1.3), 12);
+                double risco = Math.pow(0.5 + 0.5 * Math.sin(2 * u + 9 * v + 0.7 * Math.sin(u + v)), 24);
+                double i = 0.06 + 0.5 * larga + 0.32 * fina + 0.22 * risco + brilhos[x][y];
+                i = Math.min(1.0, i);
+                int alfa = (int) Math.round(255 * i);
+                // Mais branco onde é mais forte, azulado no resto.
+                int vermelho = (int) Math.round(i * (190 + 55 * i));
+                int verde = (int) Math.round(i * (218 + 32 * i));
+                int azul = (int) Math.round(i * 255);
+                textura.setRGB(x, y, alfa << 24 | lim(vermelho) << 16 | lim(verde) << 8 | lim(azul));
             }
         }
         return textura;

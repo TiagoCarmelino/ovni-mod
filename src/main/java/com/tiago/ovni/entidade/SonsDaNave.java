@@ -100,8 +100,13 @@ public final class SonsDaNave {
 
     /** Onde pôr o som para ele vir da direção de {@code origem}: a {@link #DISTANCIA_DO_OUVIDO} blocos do ouvido. */
     public static Vec3 naDirecao(Vec3 ouvido, Vec3 origem) {
+        return naDirecao(ouvido, origem, DISTANCIA_DO_OUVIDO);
+    }
+
+    /** Como {@link #naDirecao(Vec3, Vec3)}, a {@code distancia} blocos do ouvido (dentro do feixe o zumbido chega mais perto). */
+    public static Vec3 naDirecao(Vec3 ouvido, Vec3 origem, double distancia) {
         Vec3 dir = origem.subtract(ouvido);
-        return dir.lengthSqr() < 1.0E-4 ? ouvido : ouvido.add(dir.normalize().scale(DISTANCIA_DO_OUVIDO));
+        return dir.lengthSqr() < 1.0E-4 ? ouvido : ouvido.add(dir.normalize().scale(distancia));
     }
 
     /**
