@@ -23,6 +23,7 @@ sourceSets.main.resources {
 
     // Exclude common development only resources from finalized outputs
     exclude("**/*.bbmodel") // BlockBench project files
+    exclude("assets/ovni/sounds.zip") // cópia compactada dos .ogg de assets/ovni/sounds/, não vai no JAR
     exclude("src/generated/**/.cache") // datagen cache files
 }
 

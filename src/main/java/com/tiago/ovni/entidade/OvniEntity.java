@@ -136,7 +136,8 @@ public class OvniEntity extends Mob {
     /** Só no cliente: tickCount em que a fase atual começou. */
     private int inicioFaseCliente;
 
-    private int proximoZumbido = 40;
+    /** Ticks até o "travou" (ovni.travou), contados do baque da chegada ou do /ovni perto; 0 = nada marcado. */
+    private int ticksAteTravou;
     private int proximoFeixe = 300;
     private int ticksFeixe;
     /** Quanto o feixe já foi segurado além dos 3 s, esperando um animal terminar de subir. */
@@ -262,6 +263,8 @@ public class OvniEntity extends Mob {
             Visao.somNaDirecao(level, alvo, origem, ModSons.CHEGADA_GRAVE.get(), 1.0F, 0.5F);
         } else {
             this.moveTo(pos.x, pos.y, pos.z, 0.0F, 0.0F);
+            // Sem descida, ela já começa a observar: o "travou" vem logo.
+            this.ticksAteTravou = SonsDaNave.ATRASO_TRAVOU;
         }
     }
 
@@ -286,6 +289,7 @@ public class OvniEntity extends Mob {
             Visao.somNaDirecao(level, alvo, this.posicaoPerto, ModSons.POUSO.get(), 1.0F, 0.5F);
             Visao.somNaDirecao(level, alvo, this.posicaoPerto, ModSons.POUSO_ECO.get(), 1.0F, 0.5F);
         }
+        this.ticksAteTravou = SonsDaNave.ATRASO_TRAVOU;
     }
 
     /**
@@ -599,6 +603,7 @@ public class OvniEntity extends Mob {
                 // "Pousou" no lugar: um baque grave
                 Visao.somNaDirecao(level, alvo, this.position(), ModSons.POUSO.get(), 1.0F, 0.5F);
                 Visao.somNaDirecao(level, alvo, this.position(), ModSons.POUSO_ECO.get(), 1.0F, 0.5F);
+                this.ticksAteTravou = SonsDaNave.ATRASO_TRAVOU;
             }
         } else {
             double y = Math.max(this.chaoSobCasco + FOLGA_DO_CASCO, Mth.lerp(0.03, this.getY(), altura));
@@ -622,11 +627,10 @@ public class OvniEntity extends Mob {
 
     /** Sons, feixe, efeitos e sombras enquanto observa. */
     private void tickEfeitos(ServerLevel level, ServerPlayer alvo, boolean descendo, boolean foraDaSuperficie) {
-        // Zumbido grave e alto vindo da direção dele: duas camadas no tom mais grave possível
-        if (--this.proximoZumbido <= 0) {
-            this.proximoZumbido = 60 + this.random.nextInt(50);
-            Visao.somNaDirecao(level, alvo, this.position(), ModSons.ZUMBIDO.get(), 1.0F, 0.5F);
-            Visao.somNaDirecao(level, alvo, this.position(), ModSons.ZUMBIDO_GRAVE.get(), 0.8F, 0.5F);
+        // A nave "travou" no lugar: um som, logo depois do baque, para o observado e (mais baixo) o grupo.
+        // O zumbido em loop e o sinal distante são tocados por cada cliente (cliente.SonsNave), não daqui.
+        if (this.ticksAteTravou > 0 && --this.ticksAteTravou == 0) {
+            SonsDaNave.tocarParaOGrupo(level, alvo, this.position(), ModSons.TRAVOU, SonsDaNave.VOLUME_TRAVOU, 1.0F);
         }
 
         // De vez em quando, solta um feixe de luz até o chão (sozinho, só depois de terminar a descida)
@@ -913,9 +917,9 @@ public class OvniEntity extends Mob {
     private void tickCarga(ServerLevel level, @Nullable Player alvo) {
         float t = this.ticksCarga / (float) DURACAO_CARGA;
         if (alvo != null) {
-            // Zumbido subindo de tom em camadas, com o motor da âncora por baixo.
+            // Carga subindo de tom em camadas, com o motor da âncora por baixo.
             if (this.ticksCarga % 4 == 0) {
-                Visao.somNaDirecao(level, alvo, this.position(), ModSons.ZUMBIDO.get(), 0.7F + 0.3F * t, 0.6F + 1.4F * t);
+                Visao.somNaDirecao(level, alvo, this.position(), ModSons.CARGA.get(), 0.7F + 0.3F * t, 0.6F + 1.4F * t);
             }
             if (this.ticksCarga % 8 == 0) {
                 Visao.somNaDirecao(level, alvo, this.position(), ModSons.MOTOR.get(), 0.6F + 0.4F * t, 0.5F + 1.1F * t);

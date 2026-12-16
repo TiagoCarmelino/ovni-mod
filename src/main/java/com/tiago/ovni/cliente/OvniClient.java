@@ -37,6 +37,8 @@ public class OvniClient {
         NeoForge.EVENT_BUS.addListener(ViewportEvent.RenderFog.class, EfeitosCliente::neblina);
         NeoForge.EVENT_BUS.addListener(ViewportEvent.ComputeFogColor.class, EfeitosCliente::corDaNeblina);
         NeoForge.EVENT_BUS.addListener(ViewportEvent.ComputeCameraAngles.class, EfeitosCliente::tremorCamera);
+        // Zumbido em loop e sinal distante enquanto a nave observa (o "travou" vem do servidor)
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, SonsNave::tick);
         // A vinheta do vanilla (a "tela preta com um oval") nem é desenhada: veja mixin/GuiMixin.
 
         // Rastro do disparo e brilhinho onde a nave some (camada da GUI, imune aos shaders)

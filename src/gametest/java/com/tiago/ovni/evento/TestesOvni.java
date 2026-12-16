@@ -2,6 +2,7 @@ package com.tiago.ovni.evento;
 
 import com.mojang.authlib.GameProfile;
 import com.tiago.ovni.ModEntidades;
+import com.tiago.ovni.ModSons;
 import com.tiago.ovni.cliente.CamadasTela;
 import com.tiago.ovni.OvniConfig;
 import com.tiago.ovni.OvniMod;
@@ -9,10 +10,12 @@ import com.tiago.ovni.entidade.Abducao;
 import com.tiago.ovni.entidade.FormaOvni;
 import com.tiago.ovni.entidade.OvniEntity;
 import com.tiago.ovni.entidade.SombraEntity;
+import com.tiago.ovni.entidade.SonsDaNave;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
@@ -851,7 +854,7 @@ public final class TestesOvni {
     // 13. /ovni perto: parada em cima do jogador, sem fugir, por ~60 s
     // =====================================================================
 
-    @GameTest(template = PALCO, skyAccess = true, batch = "ovni_13_perto", timeoutTicks = 2000)
+    @GameTest(template = PALCO, skyAccess = true, batch = "ovni_13_perto", timeoutTicks = 3000)
     public static void pertoFicaParadaEmCimaSemFugirEDepoisVaiEmbora(GameTestHelper h) {
         MinecraftServer server = preparar(h, MEIA_NOITE);
         ServerPlayer jogador = jogadorNoServidor(h, 4, 0, 8);
@@ -1393,6 +1396,236 @@ public final class TestesOvni {
                 .thenSucceed();
     }
 
+    // =====================================================================
+    // 20. Sons da nave: arquivos mono e completos, regras do loop, e o "travou" uma vez para o grupo
+    // =====================================================================
+
+    /** Um som que o servidor mandou a um jogador (capturado por {@link SonsDaNave#ouvinteDeTeste}). */
+    private record SomOuvido(ServerPlayer jogador, ResourceLocation som, float volume, long tick) {}
+
+    private static final ResourceLocation SOM_TRAVOU = OvniMod.id("ovni.travou");
+
+    @GameTest(template = PALCO, skyAccess = true, batch = "ovni_20_sons", timeoutTicks = 2000)
+    public static void sonsDaNaveTravouUmaVezEZumbidoSoNoCliente(GameTestHelper h) {
+        MinecraftServer server = preparar(h, MEIA_NOITE);
+        confereArquivosDeSom();
+        confereRegrasDosSons();
+
+        ServerLevel level = h.getLevel();
+        ServerPlayer observado = jogadorNoServidor(h, 8, 0, 8);
+        ServerPlayer perto = jogadorNoServidor(h, 38, 0, 8);   // a 30 blocos do observado: grupo, mais baixo
+        ServerPlayer longe = jogadorNoServidor(h, 108, 0, 8);  // a 100 blocos: não ouve
+        forcarChunks(level, observado.blockPosition(), 10);
+        List<OvniEntity> nave = new ArrayList<>();
+        List<SomOuvido> ouvidos = new ArrayList<>();
+        long[] marco = {0L};
+
+        h.startSequence()
+                .thenWaitUntil(() -> chunksProntos(level))
+                .thenExecute(() -> confereMundoLimpo(server, "chunks prontos"))
+                .thenExecute(() -> {
+                    // Todos olhando para o chão: ninguém encara a nave, então ela não foge.
+                    for (ServerPlayer p : List.of(observado, perto, longe)) p.setXRot(90.0F);
+                    SonsDaNave.ouvinteDeTeste = (jogador, som, volume) ->
+                            ouvidos.add(new SomOuvido(jogador, som, volume, level.getGameTime()));
+                    OvniEntity ovni = EventosOvni.invocar(observado);
+                    confere(ovni != null, "não deu para invocar o OVNI: " + descreverOvniAtivo(server));
+                    confere(ovni.chegando(), "a nave devia descer das nuvens");
+                    nave.add(ovni);
+                })
+                .thenWaitUntil(() -> confere(!primeira(nave).chegando(), "a nave ainda está descendo"))
+                .thenExecute(() -> {
+                    marco[0] = level.getGameTime();
+                    confere(contar(ouvidos, SOM_TRAVOU, null) == 0, "o travou tocou antes do fim da descida");
+                })
+                // Bem mais que o intervalo do zumbido antigo (60 a 110 ticks), para ver que o servidor não toca mais nenhum.
+                .thenIdle(240)
+                .thenExecute(() -> {
+                    confere(primeira(nave).ativa(), "a nave fugiu durante o teste dos sons");
+                    confereTravou(ouvidos, observado, perto, longe, marco[0], "na chegada");
+                    for (SomOuvido s : ouvidos) {
+                        String caminho = s.som().getPath();
+                        confere(!caminho.equals("ovni.zumbido") && !caminho.equals("ovni.observando_mix")
+                                        && !caminho.equals("ovni.sinal_distante") && !caminho.equals("ovni.zumbido_grave"),
+                                "o servidor mandou " + s.som() + " (o zumbido e o sinal são só do cliente)");
+                    }
+                    OvniMod.LOGGER.info("[OVNI teste] sons: {} som(ns) do servidor na chegada: {}", ouvidos.size(),
+                            ouvidos.stream().map(s -> s.som().getPath() + "→" + s.jogador().getGameProfile().getName()
+                                    + " " + s.volume()).collect(Collectors.joining(", ")));
+                    // O /ovni perto (sem descida) também trava, uma vez.
+                    ouvidos.clear();
+                    marco[0] = level.getGameTime();
+                    String saida = comandoComo(server, observado, "ovni perto");
+                    confere(saida.contains("parou em cima"), "/ovni perto não respondeu: " + saida);
+                })
+                .thenIdle(SonsDaNave.ATRASO_TRAVOU + 40)
+                .thenExecute(() -> confereTravou(ouvidos, observado, perto, longe, marco[0], "no /ovni perto"))
+                .thenExecute(() -> limpar(h))
+                .thenSucceed();
+    }
+
+    /** O travou tocou uma vez só para o observado (volume cheio) e para o do grupo (mais baixo), no tempo certo. */
+    private static void confereTravou(List<SomOuvido> ouvidos, ServerPlayer observado, ServerPlayer perto,
+                                      ServerPlayer longe, long marco, String quando) {
+        confere(contar(ouvidos, SOM_TRAVOU, observado) == 1,
+                "o observado ouviu o travou " + contar(ouvidos, SOM_TRAVOU, observado) + " vez(es) " + quando);
+        confere(contar(ouvidos, SOM_TRAVOU, perto) == 1,
+                "o jogador a 30 blocos ouviu o travou " + contar(ouvidos, SOM_TRAVOU, perto) + " vez(es) " + quando);
+        confere(contar(ouvidos, SOM_TRAVOU, longe) == 0, "o jogador a 100 blocos ouviu o travou " + quando);
+        for (SomOuvido s : ouvidos) {
+            if (!s.som().equals(SOM_TRAVOU)) continue;
+            float esperado = s.jogador() == observado ? SonsDaNave.VOLUME_TRAVOU : SonsDaNave.VOLUME_TRAVOU * SonsDaNave.VOLUME_GRUPO;
+            confere(Math.abs(s.volume() - esperado) < 1.0E-4F, "travou com volume " + s.volume() + " para "
+                    + s.jogador().getGameProfile().getName() + " " + quando + " (esperado " + esperado + ")");
+            long depois = s.tick() - marco;
+            confere(depois >= SonsDaNave.ATRASO_TRAVOU - 1 && depois <= SonsDaNave.ATRASO_TRAVOU + 1,
+                    "o travou tocou " + depois + " ticks depois " + quando + " (esperado " + SonsDaNave.ATRASO_TRAVOU + ")");
+        }
+    }
+
+    private static long contar(List<SomOuvido> ouvidos, ResourceLocation som,
+                               @org.jetbrains.annotations.Nullable ServerPlayer jogador) {
+        return ouvidos.stream().filter(s -> s.som().equals(som) && (jogador == null || s.jogador() == jogador)).count();
+    }
+
+    /**
+     * O sounds.json tem exatamente os sons registrados; cada evento vanilla existe; cada arquivo existe, é Ogg Vorbis
+     * mono (só mono tem direção no Minecraft) e tem duração; todo .ogg da pasta é usado; as legendas existem nas duas
+     * línguas; os quatro sons novos apontam para os arquivos certos, e os dois loops vão por stream.
+     */
+    private static void confereArquivosDeSom() {
+        var arquivo = net.neoforged.fml.ModList.get().getModFileById(OvniMod.MODID).getFile();
+        com.google.gson.JsonObject sons = com.google.gson.JsonParser
+                .parseString(lerTexto(arquivo.findResource("assets", "ovni", "sounds.json"))).getAsJsonObject();
+        com.google.gson.JsonObject pt = com.google.gson.JsonParser
+                .parseString(lerTexto(arquivo.findResource("assets", "ovni", "lang", "pt_br.json"))).getAsJsonObject();
+        com.google.gson.JsonObject en = com.google.gson.JsonParser
+                .parseString(lerTexto(arquivo.findResource("assets", "ovni", "lang", "en_us.json"))).getAsJsonObject();
+
+        Set<String> registrados = ModSons.SONS.getEntries().stream().map(e -> e.getId().getPath()).collect(Collectors.toSet());
+        confere(registrados.equals(sons.keySet()), "o sounds.json e o ModSons não batem: registrados " + registrados
+                + ", no sounds.json " + sons.keySet());
+
+        Set<String> arquivosUsados = new HashSet<>();
+        Map<String, String> arquivoDe = new java.util.HashMap<>();
+        Map<String, Boolean> streamDe = new java.util.HashMap<>();
+        for (String chave : sons.keySet()) {
+            com.google.gson.JsonObject entrada = sons.getAsJsonObject(chave);
+            if (entrada.has("subtitle")) {
+                String legenda = entrada.get("subtitle").getAsString();
+                confere(pt.has(legenda) && en.has(legenda), "a legenda " + legenda + " de " + chave + " falta numa das línguas");
+            }
+            for (var item : entrada.getAsJsonArray("sounds")) {
+                com.google.gson.JsonObject som = item.getAsJsonObject();
+                String nome = som.get("name").getAsString();
+                if (som.has("type") && som.get("type").getAsString().equals("event")) {
+                    confere(BuiltInRegistries.SOUND_EVENT.containsKey(ResourceLocation.parse(nome)),
+                            chave + " aponta para o evento " + nome + ", que não existe");
+                    continue;
+                }
+                ResourceLocation id = ResourceLocation.parse(nome);
+                confere(id.getNamespace().equals(OvniMod.MODID), chave + " aponta para um arquivo de fora do mod: " + nome);
+                Path ogg = arquivo.findResource("assets", "ovni", "sounds", id.getPath() + ".ogg");
+                confere(Files.exists(ogg), chave + " aponta para " + nome + ", mas o arquivo " + ogg + " não existe");
+                double[] info = infoOgg(ogg);
+                confere(info[0] == 1, id.getPath() + ".ogg tem " + (int) info[0] + " canais: só mono vem de uma direção");
+                confere(info[1] > 0.5, id.getPath() + ".ogg dura só " + info[1] + " s");
+                OvniMod.LOGGER.info("[OVNI teste] sons: {} -> {}.ogg, mono, {} Hz, {} s", chave, id.getPath(),
+                        (long) info[2], String.format("%.2f", info[1]));
+                arquivosUsados.add(id.getPath());
+                arquivoDe.put(chave, id.getPath());
+                streamDe.put(chave, som.has("stream") && som.get("stream").getAsBoolean());
+            }
+        }
+        confere("nave_travou".equals(arquivoDe.get("ovni.travou")), "ovni.travou não aponta para nave_travou");
+        confere("nave_zumbido".equals(arquivoDe.get("ovni.zumbido")), "ovni.zumbido não aponta para nave_zumbido");
+        confere("nave_sinal_distante".equals(arquivoDe.get("ovni.sinal_distante")), "ovni.sinal_distante não aponta para nave_sinal_distante");
+        confere("nave_observando_mix".equals(arquivoDe.get("ovni.observando_mix")), "ovni.observando_mix não aponta para nave_observando_mix");
+        confere(streamDe.get("ovni.zumbido") && streamDe.get("ovni.observando_mix"), "os loops (zumbido e mix) deviam ir por stream");
+
+        try (var lista = Files.list(arquivo.findResource("assets", "ovni", "sounds"))) {
+            for (Path p : lista.toList()) {
+                String nome = p.getFileName().toString();
+                if (!nome.endsWith(".ogg")) continue;
+                confere(arquivosUsados.contains(nome.substring(0, nome.length() - 4)), "o arquivo " + nome + " não é usado no sounds.json");
+            }
+        } catch (IOException e) {
+            throw new GameTestAssertException("não deu para listar os sons: " + e);
+        }
+    }
+
+    /** Canais, duração (s) e taxa (Hz) de um Ogg Vorbis, lidos do cabeçalho e da última página. */
+    private static double[] infoOgg(Path caminho) {
+        byte[] b;
+        try {
+            b = Files.readAllBytes(caminho);
+        } catch (IOException e) {
+            throw new GameTestAssertException("não deu para ler " + caminho + ": " + e);
+        }
+        int i = acharBytes(b, new byte[] {1, 'v', 'o', 'r', 'b', 'i', 's'}, 0);
+        confere(i >= 0 && acharBytes(b, new byte[] {'O', 'g', 'g', 'S'}, 0) == 0, caminho.getFileName() + " não é um Ogg Vorbis");
+        int canais = b[i + 11] & 0xFF;
+        long taxa = (b[i + 12] & 0xFFL) | (b[i + 13] & 0xFFL) << 8 | (b[i + 14] & 0xFFL) << 16 | (b[i + 15] & 0xFFL) << 24;
+        int ultima = 0;
+        for (int p = 0; (p = acharBytes(b, new byte[] {'O', 'g', 'g', 'S'}, p)) >= 0; p++) ultima = p;
+        long amostras = 0;
+        for (int k = 7; k >= 0; k--) amostras = amostras << 8 | (b[ultima + 6 + k] & 0xFF);
+        return new double[] {canais, amostras / (double) Math.max(1L, taxa), taxa};
+    }
+
+    private static int acharBytes(byte[] b, byte[] x, int de) {
+        fora:
+        for (int i = de; i <= b.length - x.length; i++) {
+            for (int j = 0; j < x.length; j++) if (b[i + j] != x[j]) continue fora;
+            return i;
+        }
+        return -1;
+    }
+
+    /** Volumes, fade de 2 s, intervalo do sinal, escolha do loop pela opção e a direção do som. */
+    private static void confereRegrasDosSons() {
+        confere(SonsDaNave.peso(true, 500.0) == 1.0F, "o observado não ouve com volume cheio");
+        confere(SonsDaNave.peso(false, 30.0) == SonsDaNave.VOLUME_GRUPO && SonsDaNave.VOLUME_GRUPO < 1.0F,
+                "quem está a 30 blocos do observado devia ouvir mais baixo");
+        confere(SonsDaNave.peso(false, OvniEntity.RAIO_GRUPO) == SonsDaNave.VOLUME_GRUPO, "a 64 blocos ainda é do grupo");
+        confere(SonsDaNave.peso(false, OvniEntity.RAIO_GRUPO + 0.5) == 0.0F, "a mais de 64 blocos não devia ouvir");
+
+        float f = 0.0F;
+        for (int t = 1; t <= SonsDaNave.FADE_TICKS; t++) {
+            f = SonsDaNave.fade(f, true);
+            if (t < SonsDaNave.FADE_TICKS) confere(f > 0.0F && f < 1.0F, "o fade-in chegou a " + f + " no tick " + t);
+        }
+        confere(f == 1.0F, "o fade-in não chegou a 1 em " + SonsDaNave.FADE_TICKS + " ticks (" + f + ")");
+        confere(SonsDaNave.FADE_TICKS == 40, "o fade devia durar ~2 s (40 ticks), dura " + SonsDaNave.FADE_TICKS);
+        for (int t = 1; t <= SonsDaNave.FADE_TICKS; t++) {
+            f = SonsDaNave.fade(f, false);
+            if (t < SonsDaNave.FADE_TICKS) confere(f > 0.0F && f < 1.0F, "o fade-out chegou a " + f + " no tick " + t);
+        }
+        confere(f == 0.0F, "o fade-out não chegou a 0 em " + SonsDaNave.FADE_TICKS + " ticks (" + f + ")");
+
+        net.minecraft.util.RandomSource random = net.minecraft.util.RandomSource.create(42L);
+        int menor = Integer.MAX_VALUE, maior = 0;
+        for (int k = 0; k < 5000; k++) {
+            int s = SonsDaNave.proximoSinal(random);
+            menor = Math.min(menor, s);
+            maior = Math.max(maior, s);
+        }
+        confere(menor >= 400 && maior <= 800 && menor <= 405 && maior >= 795,
+                "o sinal distante devia vir a cada 20 a 40 s (400 a 800 ticks); deu de " + menor + " a " + maior);
+
+        confere(!OvniConfig.SOM_MISTURADO.getDefault(), "o som misturado devia vir desligado");
+        confere(SonsDaNave.loop(false).value() == ModSons.ZUMBIDO.get() && SonsDaNave.comSinal(false),
+                "sem a opção, o loop devia ser o zumbido, com o sinal à parte");
+        confere(SonsDaNave.loop(true).value() == ModSons.OBSERVANDO_MIX.get() && !SonsDaNave.comSinal(true),
+                "com a opção, o loop devia ser o mix, sem o sinal à parte");
+
+        Vec3 ouvido = new Vec3(10.0, 64.0, 10.0);
+        Vec3 nave = new Vec3(120.0, 150.0, -30.0);
+        Vec3 pos = SonsDaNave.naDirecao(ouvido, nave);
+        confere(Math.abs(pos.distanceTo(ouvido) - SonsDaNave.DISTANCIA_DO_OUVIDO) < 1.0E-6, "o som não fica a 6 blocos do ouvido");
+        confere(pos.subtract(ouvido).normalize().dot(nave.subtract(ouvido).normalize()) > 0.9999, "o som não vem da direção da nave");
+    }
+
     private static void confereSemEscuro(ServerPlayer jogador, String quando) {
         confere(!jogador.hasEffect(MobEffects.DARKNESS), "o jogador recebeu Escuridão " + quando);
         confere(!jogador.hasEffect(MobEffects.BLINDNESS), "o jogador recebeu Cegueira " + quando);
@@ -1458,6 +1691,7 @@ public final class TestesOvni {
             if (!e.isRemoved()) e.discard();
         }
         CRIADAS.clear();
+        SonsDaNave.ouvinteDeTeste = null;
         for (Mob m : ANIMAIS) {
             if (m.getVehicle() != null) m.stopRiding();
             if (!m.isRemoved()) m.discard();

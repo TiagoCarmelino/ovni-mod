@@ -17,12 +17,25 @@
   "ovni.pouso_eco": {
     "sounds": [{"name": "minecraft:block.beacon.power_select", "type": "event"}]
   },
+  "ovni.travou": {
+    "subtitle": "ovni.legenda.travou",
+    "sounds": [{"name": "ovni:nave_travou"}]
+  },
   "ovni.zumbido": {
     "subtitle": "ovni.legenda.zumbido",
-    "sounds": [{"name": "minecraft:block.beacon.ambient", "type": "event"}]
+    "sounds": [{"name": "ovni:nave_zumbido", "stream": true}]
   },
-  "ovni.zumbido_grave": {
-    "sounds": [{"name": "minecraft:block.conduit.ambient", "type": "event"}]
+  "ovni.sinal_distante": {
+    "subtitle": "ovni.legenda.sinal_distante",
+    "sounds": [{"name": "ovni:nave_sinal_distante"}]
+  },
+  "ovni.observando_mix": {
+    "subtitle": "ovni.legenda.zumbido",
+    "sounds": [{"name": "ovni:nave_observando_mix", "stream": true}]
+  },
+  "ovni.carga": {
+    "subtitle": "ovni.legenda.carga",
+    "sounds": [{"name": "minecraft:block.beacon.ambient", "type": "event"}]
   },
   "ovni.feixe": {
     "subtitle": "ovni.legenda.feixe",

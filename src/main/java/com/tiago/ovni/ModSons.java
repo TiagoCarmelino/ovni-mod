@@ -6,10 +6,10 @@ import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
 /**
- * Sons do mod. Cada um é uma camada. Por padrão, {@code assets/ovni/sounds.json} aponta cada evento
- * para um som vanilla de sinalizador, conduíte, âncora de renascimento ou ametista. Para usar
- * arquivos próprios, troque a entrada no sounds.json por um .ogg em {@code assets/ovni/sounds/}
- * (veja o README).
+ * Sons do mod. {@code assets/ovni/sounds.json} diz de onde vem cada um: os da presença da nave (travou, zumbido,
+ * sinal distante e o mix) são arquivos .ogg próprios em {@code assets/ovni/sounds/} (Pixabay, créditos no README);
+ * os outros apontam para um som vanilla de sinalizador, conduíte, âncora de renascimento ou ametista. Para trocar,
+ * veja o README.
  */
 public final class ModSons {
     public static final DeferredRegister<SoundEvent> SONS = DeferredRegister.create(Registries.SOUND_EVENT, OvniMod.MODID);
@@ -24,10 +24,16 @@ public final class ModSons {
     public static final DeferredHolder<SoundEvent, SoundEvent> POUSO = registrar("ovni.pouso");
     /** Eco metálico do baque. */
     public static final DeferredHolder<SoundEvent, SoundEvent> POUSO_ECO = registrar("ovni.pouso_eco");
-    /** Zumbido enquanto observa (sinalizador ambiente). Também sobe de tom na carga. */
+    /** A nave "trava" no lugar: uma vez, logo depois do baque, quando começa a observar ({@code nave_travou.ogg}). */
+    public static final DeferredHolder<SoundEvent, SoundEvent> TRAVOU = registrar("ovni.travou");
+    /** Zumbido em loop enquanto observa, tocado pelo cliente ({@code nave_zumbido.ogg}; veja {@code cliente.SonsNave}). */
     public static final DeferredHolder<SoundEvent, SoundEvent> ZUMBIDO = registrar("ovni.zumbido");
-    /** Segunda camada do zumbido (conduíte ambiente). */
-    public static final DeferredHolder<SoundEvent, SoundEvent> ZUMBIDO_GRAVE = registrar("ovni.zumbido_grave");
+    /** Sinal distante, de vez em quando enquanto observa, tocado pelo cliente ({@code nave_sinal_distante.ogg}). */
+    public static final DeferredHolder<SoundEvent, SoundEvent> SINAL_DISTANTE = registrar("ovni.sinal_distante");
+    /** Zumbido e sinal já misturados, em loop: só com a opção {@code somMisturado} ({@code nave_observando_mix.ogg}). */
+    public static final DeferredHolder<SoundEvent, SoundEvent> OBSERVANDO_MIX = registrar("ovni.observando_mix");
+    /** Carga antes do disparo: sinalizador ambiente com o tom subindo (era o zumbido antigo). */
+    public static final DeferredHolder<SoundEvent, SoundEvent> CARGA = registrar("ovni.carga");
     /** O feixe acende. */
     public static final DeferredHolder<SoundEvent, SoundEvent> FEIXE = registrar("ovni.feixe");
     /** Disparo para o alto (sinalizador desligando). */

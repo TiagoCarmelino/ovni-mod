@@ -194,6 +194,15 @@ public final class OvniConfig {
 
     static { C.pop(); }
 
+    static { C.comment("Sons da nave enquanto ela observa (só no seu cliente). O volume geral é o de \"Ambiente\" nas opções de som.").push("sons"); }
+
+    public static final ModConfigSpec.BooleanValue SOM_MISTURADO = C
+            .comment("Usa um som só, já misturado (nave_observando_mix.ogg, em loop), no lugar do zumbido em loop",
+                    "mais o sinal distante de vez em quando (nave_zumbido.ogg + nave_sinal_distante.ogg)")
+            .define("somMisturado", false);
+
+    static { C.pop(); }
+
     // Para descobrir qual efeito causa um problema visual: desligue um de cada vez.
     // O arquivo é relido com o jogo aberto, então dá para testar sem reiniciar.
     static { C.comment("Depuração: liga e desliga cada efeito separado, para achar a causa de um problema visual.",

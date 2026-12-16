@@ -54,7 +54,7 @@ Abra três terminais, nesta ordem: `.\gradlew.bat runServer` (espere o "Done"), 
 
 ## Testes automáticos
 
-`.\gradlew.bat runGameTestServer` roda 12 testes da raridade, da superfície, de um OVNI por vez, das sombras no grupo, da abdução e das marcas no chão, num servidor sem janela (pasta `run-gametest/`). Não precisa aceitar o EULA. No fim do log aparece `All 12 required tests passed :)` ou a lista dos que falharam. Os testes ficam em `src/gametest/` e não entram no `.jar` do mod.
+`.\gradlew.bat runGameTestServer` roda 20 testes da raridade, da superfície, de um OVNI por vez, das sombras no grupo, da abdução, das marcas no chão, do `/ovni perto`, da fuga, do casco, da tela e dos sons, num servidor sem janela (pasta `run-gametest/`). Não precisa aceitar o EULA. No fim do log aparece `All 20 required tests passed :)` ou a lista dos que falharam. Os testes ficam em `src/gametest/` e não entram no `.jar` do mod.
 
 ## Colocar no seu modpack do CurseForge
 
@@ -98,17 +98,22 @@ No arquivo `config/ovni-client.toml`, a opção `feixeCompativelComShaders` (`AU
 
 ## Sons
 
-A nave usa sons próprios do mod (`ovni:ovni.*`). Por enquanto, cada um aponta para um som vanilla com cara de tecnologia, em camadas:
+A nave usa sons próprios do mod (`ovni:ovni.*`). Os da presença dela (travou, zumbido, sinal distante e o mix) são arquivos `.ogg` do mod, em `src/main/resources/assets/ovni/sounds/`. Os outros apontam para sons vanilla com cara de tecnologia, em camadas.
 
-| Som do mod | Quando toca | Som vanilla usado |
+Os sons da presença valem para o jogador observado (volume normal) e para quem está a até 64 blocos dele (40% do volume). Quem está mais longe não ouve. Todos vêm da direção da nave.
+
+| Som do mod | Quando toca | De onde vem |
 |---|---|---|
 | `ovni.chegada` | começo da descida | conduíte ativando |
 | `ovni.chegada_grave` | começo da descida | sinalizador ativando |
 | `ovni.motor` | durante a descida e a carga, com o tom subindo | âncora de renascimento carregando |
 | `ovni.pouso` | fim da descida (baque grave) | âncora de renascimento esgotando |
 | `ovni.pouso_eco` | fim da descida | sinalizador trocando de poder |
-| `ovni.zumbido` | enquanto observa e na carga | sinalizador ambiente |
-| `ovni.zumbido_grave` | enquanto observa | conduíte ambiente |
+| `ovni.travou` | uma vez, 0,6 s depois do baque, quando a nave trava no lugar e começa a observar (também no `/ovni perto`) | `nave_travou.ogg` |
+| `ovni.zumbido` | em loop enquanto ela observa; entra em ~2 s e some em ~2 s quando ela foge ou some | `nave_zumbido.ogg` |
+| `ovni.sinal_distante` | enquanto ela observa, a cada 20 a 40 s, mais baixo | `nave_sinal_distante.ogg` |
+| `ovni.observando_mix` | só com `somMisturado`: um loop só, no lugar do zumbido e do sinal | `nave_observando_mix.ogg` |
+| `ovni.carga` | na carga, antes do disparo, com o tom subindo | sinalizador ambiente |
 | `ovni.feixe` | o feixe acende | sinalizador ativando |
 | `ovni.disparo` | a nave dispara pro alto | sinalizador desativando |
 | `ovni.disparo_eco` | a nave dispara pro alto | conduíte desativando |
@@ -116,7 +121,16 @@ A nave usa sons próprios do mod (`ovni:ovni.*`). Por enquanto, cada um aponta p
 | `ovni.brilho_eco` | junto com o "ting" | bloco de ametista (ressonância) |
 | `ovni.abducao` | um animal começa a subir (grave) e some na nave (agudo) | sinalizador trocando de poder |
 
-O jogo toca a maioria deles bem grave (tom 0,5). A carga sobe o tom até 2,0, e o "ting" toca agudo (2,0). Esses tons são aplicados por cima de qualquer arquivo que você colocar.
+Os sons vanilla tocam quase todos bem graves (tom 0,5). A carga sobe o tom até 2,0, e o "ting" toca agudo (2,0). Os quatro `.ogg` tocam no tom original (1,0). Esses tons são aplicados por cima de qualquer arquivo que você colocar.
+
+No `config/ovni-client.toml`, seção `sons`, a opção `somMisturado` (padrão: não) troca o zumbido + sinal distante pelo `nave_observando_mix.ogg`, já misturado. Cada jogador escolhe o seu. O volume geral desses sons é o de **Ambiente** nas opções de som do jogo.
+
+### Créditos dos sons
+
+Os arquivos de `assets/ovni/sounds/` vêm do Pixabay, com licença livre. Os créditos ficam aqui como cortesia:
+
+- "Alien Alert Noise", por fnx_sound (Pixabay)
+- "Ambient Spacecraft Hum", por freesound_community (Pixabay)
 
 ### Como trocar por um som seu
 
@@ -155,6 +169,7 @@ src/main/java/com/tiago/ovni/
     FormaOvni.java        medidas do casco, do feixe e interseção do olhar
     SombraEntity.java     comportamento da sombra (encarar, chegar perto, sumir)
     Visao.java            "o jogador está olhando?", sons e partículas de longe
+    SonsDaNave.java       regras dos sons da presença (volumes, fade, sinal) e o "travou" para o grupo
   evento/
     EventosOvni.java      quando o OVNI aparece sozinho
     Sombras.java          onde as sombras aparecem
@@ -168,10 +183,12 @@ src/main/java/com/tiago/ovni/
     EfeitosFuga.java      rastro do disparo e brilhinho de quatro pontas (camada da GUI)
     Shaders.java          detecta o Iris (opcional) para o modo de feixe compatível
     SombraRenderer.java   desenho da sombra (escura, translúcida, olhos brilhando)
-  ModSons.java            sons do mod (cada um aponta para um som vanilla em sounds.json)
+    SonsNave.java         zumbido em loop e sinal distante, tocados por cada cliente
+  ModSons.java            sons do mod (registro; os arquivos e sons vanilla ficam no sounds.json)
   rede/BrilhoPayload.java aviso do servidor: onde a nave sumiu
 src/main/resources/assets/ovni/
   sounds.json             para onde aponta cada som do mod (troque aqui pelos seus .ogg)
+  sounds/                 os .ogg do mod (Pixabay; créditos na seção Sons)
   textures/entity/        texturas (dá pra editar no Blockbench ou num editor de imagem)
   textures/misc/          textura do brilhinho
   lang/                   textos em português e inglês

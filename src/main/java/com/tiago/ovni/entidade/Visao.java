@@ -1,6 +1,7 @@
 package com.tiago.ovni.entidade;
 
 import net.minecraft.core.particles.ParticleOptions;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
@@ -44,10 +45,9 @@ public final class Visao {
      */
     public static void somNaDirecao(ServerLevel level, Player jogador, Vec3 origem,
                                     SoundEvent som, float volume, float tom) {
-        Vec3 olho = jogador.getEyePosition();
-        Vec3 dir = origem.subtract(olho);
-        Vec3 pos = dir.lengthSqr() < 1.0E-4 ? olho : olho.add(dir.normalize().scale(6.0));
+        Vec3 pos = SonsDaNave.naDirecao(jogador.getEyePosition(), origem);
         level.playSound(null, pos.x, pos.y, pos.z, som, SoundSource.AMBIENT, volume, tom);
+        SonsDaNave.avisar(jogador, BuiltInRegistries.SOUND_EVENT.wrapAsHolder(som), volume);
     }
 
     /** Envia uma partícula visível de longe (as normais só aparecem até ~32 blocos). */
